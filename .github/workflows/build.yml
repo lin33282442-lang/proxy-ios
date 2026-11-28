@@ -24,14 +24,14 @@ jobs:
             -target ProxyApp \
             -configuration Release \
             -sdk iphoneos \
-            -derivedDataPath build \
+            SYMROOT="$PWD/build" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build
 
       - name: 巨魔(TrollStore) 用：ad-hoc 签名并写入 NetworkExtension 权限
         run: |
           set -e
-          APP=$(ls -d build/Build/Products/Release-iphoneos/*.app | head -1)
+          APP=$(ls -d build/Release-iphoneos/*.app | head -1)
           APPEX="$APP/PlugIns/Tunnel.appex"
           echo "app: $APP"
 
@@ -47,7 +47,7 @@ jobs:
       - name: 打包 ipa
         run: |
           set -e
-          APP=$(ls -d build/Build/Products/Release-iphoneos/*.app | head -1)
+          APP=$(ls -d build/Release-iphoneos/*.app | head -1)
           mkdir -p out/Payload
           cp -R "$APP" out/Payload/
           cd out && zip -qr ProxyApp-trollstore.ipa Payload
