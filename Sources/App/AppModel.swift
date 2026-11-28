@@ -1,0 +1,199 @@
+import Foundation
+import NetworkExtension
+import Combine
+
+@MainActor
+final class AppModel: ObservableObject {
+    @Published var settings: AppSettings { didSet { persist() } }
+    @Published var nodes: [ProxyNode] = []
+    @Published var selected: ProxyNode?
+    @Published var check: ExitCheck?
+    @Published var state: TunnelState = .disconnected
+    @Published var banner: String = ""
+    @Published var loading = false
+    @Published var lastSync: Date?
+
+    private var manager: NETunnelProviderManager?
+    private var statusTask: Task<Void, Never>?
+
+    static let defaultsKey = "app.settings.v1"
+    static let extensionBundleID = "com.doubao.proxyapp.tunnel"
+
+    init() {
+        if let data = UserDefaults.standard.data(forKey: Self.defaultsKey),
+           let saved = try? JSONDecoder().decode(AppSettings.self, from: data) {
+            settings = saved
+        } else {
+            settings = AppSettings()
+        }
+        reloadManagers()
+    }
+
+    private func persist() {
+        if let data = try? JSONEncoder().encode(settings) {
+            UserDefaults.standard.set(data, forKey: Self.defaultsKey)
+        }
+    }
+
+    // MARK: - 节点
+    func refresh() async {
+        loading = true
+        defer { loading = false }
+        do {
+            let fetched = try await ProxyAPI.fetchNodes(settings.api)
+            nodes = fetched
+            lastSync = Date()
+            if selected == nil { selected = nodes.first }
+            banner = "已拉取 \(nodes.count) 条节点"
+            await measureAll()
+        } catch {
+            banner = "拉取失败：" + error.localizedDescription
+        }
+    }
+
+    func measureAll() async {
+        for i in nodes.indices {
+            let host = nodes[i].host, port = nodes[i].port
+            let ms = await Latency.measure(host: host, port: port)
+            nodes[i].latency = ms
+        }
+        if let sel = selected,
+           let idx = nodes.firstIndex(where: { $0.host == sel.host && $0.port == sel.port }) {
+            selected = nodes[idx]
+        }
+    }
+
+    func measure(_ node: ProxyNode) async {
+        let ms = await Latency.measure(host: node.host, port: node.port)
+        if let idx = nodes.firstIndex(where: { $0.id == node.id }) { nodes[idx].latency = ms }
+        if selected?.id == node.id { selected?.latency = ms }
+    }
+
+    /// 免费接口只能拿到当前位置/ASN/组织；风险值需 ping0.cc apikey（付费接口）
+    func detectExit(for node: ProxyNode? = nil) async {
+        do {
+            let result = try await IPCheck.run(config: settings.api)
+            var merged = result
+            if let node { merged.latency = node.latency }
+            check = merged
+            if result.risk >= 0, let node,
+               let idx = nodes.firstIndex(where: { $0.id == node.id }) {
+                nodes[idx].risk = result.risk
+                nodes[idx].ipType = result.isIDC ? "机房" : "住宅"
+                nodes[idx].isNative = result.isNative
+            }
+            banner = result.risk < 0
+                ? "当前检测源未返回风险值（填 Key 或换检测源）"
+                : "出口检测完成"
+        } catch {
+            banner = "出口检测失败：" + error.localizedDescription
+        }
+    }
+
+    // MARK: - 隧道
+    private func reloadManagers() {
+        NETunnelProviderManager.loadAllFromPreferences { managers, _ in
+            let m = managers?.first
+            Task { @MainActor in
+                self.manager = m
+                self.apply(status: m?.connection.status ?? .invalid)
+                if m?.connection.status == .connected { self.observeStatus() }
+            }
+        }
+    }
+
+    private func apply(status: NEVPNStatus) {
+        switch status {
+        case .connected: state = .connected
+        case .connecting, .reasserting: state = .connecting
+        case .disconnecting: state = .disconnecting
+        case .invalid: state = .invalid
+        default: state = .disconnected
+        }
+    }
+
+    func connect(_ node: ProxyNode) async {
+        guard !node.host.isEmpty, node.port > 0 else {
+            banner = "节点无效"
+            return
+        }
+        state = .connecting
+        do {
+            let mgr = try await loadOrCreateManager()
+            let proto = NETunnelProviderProtocol()
+            proto.providerBundleIdentifier = Self.extensionBundleID
+            proto.serverAddress = node.host
+            proto.providerConfiguration = [
+                "host": node.host,
+                "port": node.port,
+                "user": node.username,
+                "pass": node.password
+            ]
+            if !node.username.isEmpty {
+                proto.username = node.username
+                proto.passwordReference = node.password.data(using: .utf8)
+            }
+            mgr.protocolConfiguration = proto
+            mgr.localizedDescription = "代理 · " + (node.region.isEmpty ? node.host : node.region)
+            mgr.isEnabled = true
+
+            try await save(mgr)
+            try await reload(mgr)
+            try mgr.connection.startVPNTunnel()
+            manager = mgr
+            selected = node
+            state = .connecting
+            observeStatus()
+            banner = "正在连接 \(node.host)"
+
+            Task {
+                try? await Task.sleep(nanoseconds: 2_500_000_000)
+                await self.detectExit(for: node)
+            }
+        } catch {
+            state = .disconnected
+            banner = "连接失败：" + error.localizedDescription
+        }
+    }
+
+    func disconnect() {
+        manager?.connection.stopVPNTunnel()
+        state = .disconnecting
+        check = nil
+    }
+
+    private func loadOrCreateManager() async throws -> NETunnelProviderManager {
+        let managers = try await withCheckedThrowingContinuation { (cont: CheckedContinuation<[NETunnelProviderManager], Error>) in
+            NETunnelProviderManager.loadAllFromPreferences { list, error in
+                if let error { cont.resume(throwing: error) } else { cont.resume(returning: list ?? []) }
+            }
+        }
+        return managers.first ?? NETunnelProviderManager()
+    }
+
+    private func save(_ mgr: NETunnelProviderManager) async throws {
+        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+            mgr.saveToPreferences { error in
+                if let error { cont.resume(throwing: error) } else { cont.resume() }
+            }
+        }
+    }
+
+    private func reload(_ mgr: NETunnelProviderManager) async throws {
+        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+            mgr.loadFromPreferences { error in
+                if let error { cont.resume(throwing: error) } else { cont.resume() }
+            }
+        }
+    }
+
+    private func observeStatus() {
+        statusTask?.cancel()
+        statusTask = Task { @MainActor in
+            while !Task.isCancelled {
+                if let m = manager { apply(status: m.connection.status) }
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+            }
+        }
+    }
+}

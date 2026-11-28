@@ -1,0 +1,49 @@
+name: ProxyApp
+options:
+  bundleIdPrefix: com.doubao
+  deploymentTarget:
+    iOS: "15.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+
+targets:
+  ProxyApp:
+    type: application
+    platform: iOS
+    productName: 代理
+    sources:
+      - Sources/App
+      - Sources/Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.doubao.proxyapp
+        PRODUCT_NAME: 代理
+        TARGETED_DEVICE_FAMILY: "1"
+        INFOPLIST_FILE: Sources/App/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Sources/App/App.entitlements
+        GENERATE_INFOPLIST_FILE: NO
+    dependencies:
+      - target: Tunnel
+        embed: true
+
+  Tunnel:
+    type: app-extension
+    platform: iOS
+    productName: Tunnel
+    sources:
+      - Sources/Tunnel
+      - Sources/Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.doubao.proxyapp.tunnel
+        PRODUCT_NAME: Tunnel
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        INFOPLIST_FILE: Sources/Tunnel/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Sources/Tunnel/Tunnel.entitlements
+        GENERATE_INFOPLIST_FILE: NO

@@ -1,0 +1,58 @@
+name: build-ipa
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  ios:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 XcodeGen
+        run: brew install xcodegen
+
+      - name: 生成 Xcode 工程
+        run: xcodegen generate
+
+      - name: 编译（不签名）
+        run: |
+          xcodebuild \
+            -project ProxyApp.xcodeproj \
+            -target ProxyApp \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: 巨魔(TrollStore) 用：ad-hoc 签名并写入 NetworkExtension 权限
+        run: |
+          set -e
+          APP=$(ls -d build/Build/Products/Release-iphoneos/*.app | head -1)
+          APPEX="$APP/PlugIns/Tunnel.appex"
+          echo "app: $APP"
+
+          # 先签扩展，再签主 App，entitlements 直接嵌入二进制（无需描述文件）
+          if [ -d "$APPEX" ]; then
+            codesign -f -s - --timestamp=none \
+              --entitlements Sources/Tunnel/Tunnel.entitlements "$APPEX"
+          fi
+          codesign -f -s - --timestamp=none \
+            --entitlements Sources/App/App.entitlements "$APP"
+          codesign -d --entitlements :- "$APP" > /dev/null
+
+      - name: 打包 ipa
+        run: |
+          set -e
+          APP=$(ls -d build/Build/Products/Release-iphoneos/*.app | head -1)
+          mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          cd out && zip -qr ProxyApp-trollstore.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ProxyApp-ipa
+          path: out/ProxyApp-trollstore.ipa
