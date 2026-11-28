@@ -176,7 +176,7 @@ enum S {
         for k in keys {
             if let v = dict[k] as? Int { return v }
             if let v = dict[k] as? Double { return Int(v) }
-            if let v = dict[k] as? String, let n = Int(Double(v) ?? .nan) { return n }
+            if let v = dict[k] as? String, let d = Double(v) { return Int(d) }
         }
         return nil
     }
