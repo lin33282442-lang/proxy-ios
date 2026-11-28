@@ -62,6 +62,7 @@ struct ConnectView: View {
             }
             .background(Color(red: 0.95, green: 0.95, blue: 0.97))
             .navigationTitle("连接")
+            .task { model.loadTunnelManagerIfNeeded() }
         }
     }
 

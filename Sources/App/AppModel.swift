@@ -26,7 +26,7 @@ final class AppModel: ObservableObject {
         } else {
             settings = AppSettings()
         }
-        reloadManagers()
+        // 不在这里调用 NetworkExtension：初始化时同步碰 NE 会卡住首帧，表现就是启动白屏。
     }
 
     private func persist() {
@@ -91,13 +91,21 @@ final class AppModel: ObservableObject {
     }
 
     // MARK: - 隧道
-    private func reloadManagers() {
-        NETunnelProviderManager.loadAllFromPreferences { managers, _ in
-            let m = managers?.first
-            Task { @MainActor in
-                self.manager = m
-                self.apply(status: m?.connection.status ?? .invalid)
-                if m?.connection.status == .connected { self.observeStatus() }
+    private var didLoadManager = false
+
+    /// 由界面在出现后调用（避免启动阶段阻塞主线程）
+    func loadTunnelManagerIfNeeded() {
+        guard !didLoadManager else { return }
+        didLoadManager = true
+        DispatchQueue.global(qos: .utility).async {
+            NETunnelProviderManager.loadAllFromPreferences { managers, error in
+                let m = managers?.first
+                Task { @MainActor in
+                    self.manager = m
+                    self.apply(status: m?.connection.status ?? .invalid)
+                    if m?.connection.status == .connected { self.observeStatus() }
+                    if let error { self.banner = "VPN 状态读取失败：\(error.localizedDescription)" }
+                }
             }
         }
     }
