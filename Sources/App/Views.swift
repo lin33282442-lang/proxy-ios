@@ -5,7 +5,38 @@ struct ProxyApp: App {
     @StateObject private var model = AppModel()
     var body: some Scene {
         WindowGroup {
-            RootView().environmentObject(model).preferredColorScheme(.light)
+            DiagGate(model: model).preferredColorScheme(.light)
+        }
+    }
+}
+
+/// 启动门：先画一个极简页面，确认 SwiftUI 渲染链是否正常，再决定是否进入主界面。
+struct DiagGate: View {
+    @ObservedObject var model: AppModel
+    @AppStorage("diag.enterReal") private var enterReal = false
+    @State private var clicked = false
+
+    var body: some View {
+        if enterReal {
+            RootView().environmentObject(model)
+        } else {
+            VStack(spacing: 18) {
+                Text("UI OK").font(.system(size: 40, weight: .bold))
+                Text("渲染正常 · v1.3 · \(UIDevice.current.systemVersion)")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                if clicked {
+                    Text("正在打开主界面…（如卡住说明主界面布局有问题）")
+                        .font(.footnote).foregroundStyle(.red)
+                }
+                Button("进入主界面") {
+                    clicked = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { enterReal = true }
+                }
+                .padding(.horizontal, 22).padding(.vertical, 10)
+                .background(Color.blue.opacity(0.12), in: Capsule())
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(red: 0.98, green: 0.98, blue: 1.0))
         }
     }
 }
