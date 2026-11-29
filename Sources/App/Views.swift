@@ -10,33 +10,45 @@ struct ProxyApp: App {
     }
 }
 
-/// 启动门：先画一个极简页面，确认 SwiftUI 渲染链正常后再进入主界面。
+/// 启动门：v1.5 逐页诊断。每个按钮单独渲染一页，用来定位到底哪一页崩。
 struct DiagGate: View {
     @ObservedObject var model: AppModel
-    @AppStorage("diag.enterReal.v2") private var enterReal = false
-    @State private var clicked = false
+    @State private var page = -1
 
     var body: some View {
-        if enterReal {
-            RootView().environmentObject(model)
-        } else {
-            VStack(spacing: 18) {
-                Text("UI OK").font(.system(size: 40, weight: .bold))
-                Text("渲染正常 · v1.4 · \(UIDevice.current.systemVersion)")
-                    .font(.subheadline).foregroundStyle(.secondary)
-                if clicked {
-                    Text("正在打开主界面…（如卡住说明主界面布局有问题）")
-                        .font(.footnote).foregroundStyle(.red)
-                }
-                Button("进入主界面") {
-                    clicked = true
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { enterReal = true }
-                }
-                .padding(.horizontal, 22).padding(.vertical, 10)
-                .background(Color.blue.opacity(0.12), in: Capsule())
+        Group {
+            switch page {
+            case 0: ConnectView().environmentObject(model)
+            case 1: NodesView().environmentObject(model)
+            case 2: RulesView().environmentObject(model)
+            case 3: SettingsView().environmentObject(model)
+            case 4: RootView().environmentObject(model)
+            default: menu
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(red: 0.98, green: 0.98, blue: 1.0))
+        }
+    }
+
+    private var menu: some View {
+        VStack(spacing: 12) {
+            Text("逐页诊断 · v1.5").font(.system(size: 22, weight: .bold))
+            Text("点哪一页、哪一页就秒退，就说明问题在那页").font(.footnote).foregroundStyle(.secondary)
+            ForEach(0..<5, id: \.self) { i in
+                Button(title(i)) { page = i }
+                    .padding(.horizontal, 20).padding(.vertical, 9)
+                    .background(Color.blue.opacity(0.12), in: Capsule())
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(red: 0.98, green: 0.98, blue: 1.0))
+    }
+
+    private func title(_ i: Int) -> String {
+        switch i {
+        case 0: return "只画 连接页"
+        case 1: return "只画 节点页"
+        case 2: return "只画 分流页"
+        case 3: return "只画 接口页"
+        default: return "完整外壳（含底部标签栏）"
         }
     }
 }
