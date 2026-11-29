@@ -545,7 +545,10 @@ final class NodeCell: UITableViewCell {
     func configure(node: ProxyNode, selected: Bool) {
         badge.text = node.region.isEmpty ? "US" : String(node.region.prefix(2))
         host.text = "\(node.host):\(node.port)"
-        sub.text = "\(node.region.isEmpty ? "未知" : node.region) · \(node.ipType) · 风险 \(node.risk >= 0 ? "\(node.risk)" : "—")"
+        let riskText = node.risk >= 0 ? "风险 \(node.risk)" : "风险未测"
+        sub.text = "\(node.region.isEmpty ? "未知" : node.region) · \(node.ipType) · \(riskText)"
+        sub.numberOfLines = 1
+        sub.setContentCompressionResistancePriority(.required, for: .vertical)
         latency.text = node.latency > 0 ? "\(node.latency) ms" : "—"
         var color = UIColor(white: 0.6, alpha: 1)
         if node.latency > 0 {
@@ -577,7 +580,7 @@ final class NodesViewController: UIViewController, UITableViewDataSource, UITabl
             let match = q.isEmpty || n.host.lowercased().contains(q) || n.region.lowercased().contains(q)
             switch filters.selectedSegmentIndex {
             case 1: return match && n.latency > 0 && n.latency < 100
-            case 2: return match && n.risk >= 0 && n.risk <= 25
+            case 2: return match && (n.risk < 0 || n.risk <= 25)
             case 3: return match && n.isNative
             default: return match
             }
@@ -622,7 +625,7 @@ final class NodesViewController: UIViewController, UITableViewDataSource, UITabl
         table.layer.cornerRadius = 14
         table.layer.masksToBounds = true
         table.separatorInset = UIEdgeInsets(top: 0, left: 14, bottom: 0, right: 0)
-        table.rowHeight = 58
+        table.rowHeight = 66
         table.keyboardDismissMode = .onDrag
         table.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(table)
@@ -676,7 +679,10 @@ final class NodesViewController: UIViewController, UITableViewDataSource, UITabl
     @objc private func endEditingNow() { view.endEditing(true) }
 
     private func refreshTable() {
-        countLabel.text = "共 \(model.nodes.count) 条 · 筛选后 \(filtered.count) 条"
+        let n = filtered.count
+        countLabel.text = n == 0
+            ? "共 \(model.nodes.count) 条 · 该筛选暂无结果，先点「全部测速」"
+            : "共 \(model.nodes.count) 条 · 筛选后 \(n) 条"
         table.reloadData()
     }
 
