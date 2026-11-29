@@ -612,7 +612,7 @@ final class NodesViewController: UIViewController, UITableViewDataSource, UITabl
         header.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(header)
 
-        search.placeholder = "搜索 IP 或地区"
+        search.placeholder = "搜索 IP，或粘贴链接后回车导入"
         search.font = UIFont.systemFont(ofSize: 14)
         search.backgroundColor = UIColor(white: 0.93, alpha: 1)
         search.borderStyle = .none
@@ -625,6 +625,8 @@ final class NodesViewController: UIViewController, UITableViewDataSource, UITabl
         search.translatesAutoresizingMaskIntoConstraints = false
         search.heightAnchor.constraint(equalToConstant: 38).isActive = true
         search.addTarget(self, action: #selector(onSearch), for: .editingChanged)
+        search.returnKeyType = .done
+        search.addTarget(self, action: #selector(onSearchReturn), for: .editingDidEndOnExit)
         view.addSubview(search)
 
         filters.selectedSegmentIndex = 0
@@ -704,6 +706,18 @@ final class NodesViewController: UIViewController, UITableViewDataSource, UITabl
     }
 
     @objc private func onSearch() { refreshTable() }
+
+    /// 搜索框回车：若内容是 socks5 链接，直接导入并选中该节点
+    @objc private func onSearchReturn() {
+        let text = search.text ?? ""
+        if let node = ProxyAPI.parseLines(text).first {
+            model.importNode(node)
+            search.text = ""
+            refreshTable()
+            Task { await model.detectNodesQuality() }
+        }
+        view.endEditing(true)
+    }
     @objc private func onFilter() { refreshTable() }
     @objc private func onReload() { Task { await model.refresh() } }
     @objc private func onSpeed() {

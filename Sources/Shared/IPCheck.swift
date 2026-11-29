@@ -16,7 +16,16 @@ enum IPCheck {
             if !config.abuseKey.isEmpty { return try await abuseIPDB(ip: ip, key: config.abuseKey) }
             return try await ipApi(ip: ip)
         default:
-            return try await ping0(ip: ip, key: config.ping0Key)
+            // 没填 ping0 apikey 时，免费 geo 接口经常返回非 JSON（风控/限流），
+            // 直接用免 key 的 ip-api 兜底，保证出口检测一定能出结果。
+            if !config.ping0Key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return try await ping0(ip: ip, key: config.ping0Key)
+            }
+            do {
+                return try await ping0(ip: ip, key: "")
+            } catch {
+                return try await ipApi(ip: ip)
+            }
         }
     }
 

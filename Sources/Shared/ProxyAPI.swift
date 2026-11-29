@@ -55,14 +55,39 @@ enum ProxyAPI {
         return nodes
     }
 
-    /// 文本行：host:port:user:pass（也兼容 host:port 与 socks5://host:port:user:pass）
+    /// 文本行解析，兼容这些写法：
+    /// host:port / host:port:user:pass
+    /// socks5://host:port 、socks5://user:pass@host:port
+    /// socks5:host:port:user:pass 、socks:h:p:u:p 、socks5h://h:p:u:p
     static func parseLines(_ text: String) -> [ProxyNode] {
         text.split(whereSeparator: \.isNewline).compactMap { raw -> ProxyNode? in
             var line = raw.trimmingCharacters(in: .whitespaces)
             guard !line.isEmpty, !line.hasPrefix("#") else { return nil }
-            for prefix in ["socks5://", "http://", "https://"] where line.hasPrefix(prefix) {
+
+            // 去掉协议前缀（含 socks5: 这种冒号形式）
+            let prefixes = ["socks5://", "socks5h://", "socks://", "socks5:", "socks5h:", "socks:",
+                            "http://", "https://", "http:"]
+            let lower = line.lowercased()
+            for prefix in prefixes where lower.hasPrefix(prefix) {
                 line.removeFirst(prefix.count)
+                break
             }
+
+            // user:pass@host:port
+            if let at = line.lastIndex(of: "@") {
+                let cred = String(line[line.startIndex..<at])
+                let rest = String(line[line.index(after: at)...])
+                let hostPort = rest.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+                let credParts = cred.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+                guard hostPort.count >= 2, let port = Int(hostPort[1]) else { return nil }
+                return ProxyNode(
+                    host: hostPort[0],
+                    port: port,
+                    username: credParts.count > 0 ? credParts[0] : "",
+                    password: credParts.count > 1 ? credParts[1] : ""
+                )
+            }
+
             let parts = line.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
             guard parts.count >= 2, let port = Int(parts[1]) else { return nil }
             return ProxyNode(

@@ -95,6 +95,17 @@ final class AppModel: ObservableObject {
     }
 
     /// 优质在前（风控值小），再按延迟
+    /// 手动导入一条节点（粘贴 socks5 链接用）
+    func importNode(_ node: ProxyNode) {
+        if let i = nodes.firstIndex(where: { $0.host == node.host && $0.port == node.port }) {
+            selected = nodes[i]
+        } else {
+            nodes.append(node)
+            selected = node
+        }
+        sortNodes()
+    }
+
     func sortNodes() {
         nodes.sort { a, b in
             let ra = a.risk < 0 ? 101 : a.risk
