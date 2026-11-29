@@ -46,8 +46,62 @@ final class AppModel: ObservableObject {
             if selected == nil { selected = nodes.first }
             banner = "已拉取 \(nodes.count) 条节点"
             await measureAll()
+            await detectNodesQuality()
         } catch {
             banner = "拉取失败：" + error.localizedDescription
+        }
+    }
+
+
+    /// 自动质量检测：对每个节点 IP 查 ip-api（免 key，45 次/分钟），
+    /// 得出 城市 / ASN 所有者 / 住宅·机房·代理 / 近似风控值，然后按优质度排序。
+    func detectNodesQuality() async {
+        let snapshot = nodes
+        guard !snapshot.isEmpty else { return }
+        var results: [(UUID, IPCheck.NodeInfo)] = []
+        let batch = 4
+        var i = 0
+        while i < snapshot.count {
+            let slice = Array(snapshot[i..<min(i + batch, snapshot.count)])
+            i += batch
+            await withTaskGroup(of: (UUID, IPCheck.NodeInfo?).self) { group in
+                for node in slice {
+                    let ip = node.host
+                    group.addTask {
+                        (node.id, try? await IPCheck.quick(ip: ip))
+                    }
+                }
+                for await pair in group {
+                    if let info = pair.1 { results.append((pair.0, info)) }
+                }
+            }
+        }
+        for (id, info) in results {
+            guard let idx = nodes.firstIndex(where: { $0.id == id }) else { continue }
+            nodes[idx].risk = info.risk
+            nodes[idx].ipType = info.kind
+            nodes[idx].city = info.city
+            nodes[idx].asnOrg = info.asnOrg
+            if !info.country.isEmpty {
+                nodes[idx].region = info.city.isEmpty ? info.country : "\(info.country) · \(info.city)"
+            }
+        }
+        sortNodes()
+        if let sel = selected,
+           let hit = nodes.first(where: { $0.host == sel.host && $0.port == sel.port }) {
+            selected = hit
+        }
+    }
+
+    /// 优质在前（风控值小），再按延迟
+    func sortNodes() {
+        nodes.sort { a, b in
+            let ra = a.risk < 0 ? 101 : a.risk
+            let rb = b.risk < 0 ? 101 : b.risk
+            if ra != rb { return ra < rb }
+            let la = a.latency <= 0 ? 9_999 : a.latency
+            let lb = b.latency <= 0 ? 9_999 : b.latency
+            return la < lb
         }
     }
 

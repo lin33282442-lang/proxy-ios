@@ -555,8 +555,15 @@ final class NodeCell: UITableViewCell {
     func configure(node: ProxyNode, selected: Bool) {
         badge.text = node.region.isEmpty ? "US" : String(node.region.prefix(2))
         host.text = "\(node.host):\(node.port)"
-        let riskText = node.risk >= 0 ? "风险 \(node.risk)" : "风险未测"
-        sub.text = "\(node.region.isEmpty ? "未知" : node.region) · \(node.ipType) · \(riskText)"
+        let riskText = node.risk >= 0 ? node.riskLabel : "未检测"
+        let place = node.city.isEmpty ? (node.region.isEmpty ? "未知" : node.region) : node.city
+        sub.text = "\(place) · \(node.ipType) · \(riskText)"
+        if node.risk >= 0 {
+            sub.textColor = node.risk <= 25 ? kGreen : (node.risk <= 50 ? .orange : .systemRed)
+        } else {
+            sub.textColor = .secondaryLabel
+        }
+        badge.backgroundColor = (node.risk >= 0 && node.risk > 50 ? UIColor.systemRed : kBlue).withAlphaComponent(0.1)
         sub.numberOfLines = 1
         sub.setContentCompressionResistancePriority(.required, for: .vertical)
         latency.text = node.latency > 0 ? "\(node.latency) ms" : "—"
@@ -699,7 +706,12 @@ final class NodesViewController: UIViewController, UITableViewDataSource, UITabl
     @objc private func onSearch() { refreshTable() }
     @objc private func onFilter() { refreshTable() }
     @objc private func onReload() { Task { await model.refresh() } }
-    @objc private func onSpeed() { Task { await model.measureAll() } }
+    @objc private func onSpeed() {
+        Task {
+            await model.measureAll()
+            await model.detectNodesQuality()
+        }
+    }
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         filtered.count

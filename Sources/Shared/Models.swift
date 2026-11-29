@@ -10,7 +10,9 @@ struct ProxyNode: Identifiable, Codable, Hashable {
     var region: String = ""          // 如 "美国 · 纽约"
     var ipType: String = "住宅"      // 住宅 / 机房
     var isNative: Bool = true
-    var risk: Int = -1               // ping0 风控值 0-100，-1 未检测
+    var risk: Int = -1               // 风控/优质度换算值 0-100（越小越干净），-1 未检测
+    var city: String = ""            // 检测到的城市
+    var asnOrg: String = ""          // 检测到的 ASN 所有者
     var latency: Int = -1            // 毫秒，-1 未测
 
     var address: String { "\(host):\(port)" }
