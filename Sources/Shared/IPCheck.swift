@@ -102,6 +102,65 @@ enum IPCheck {
         return c
     }
 
+    // MARK: - 节点批量快速检测（ip-api 免 key，45 次/分钟）
+    struct NodeInfo {
+        var ip = ""
+        var country = ""
+        var city = ""
+        var isp = ""
+        var asnOrg = ""
+        var kind = "未知"        // 住宅 / 机房 / 代理 / 移动
+        var risk = -1            // 0-100，越小越干净
+    }
+
+    static func quick(ip: String) async throws -> NodeInfo {
+        guard !ip.isEmpty else { throw APIError.empty }
+        let fields = "status,country,regionName,city,isp,org,as,asname,proxy,hosting,mobile,query"
+        guard let url = URL(string: "http://ip-api.com/json/\(ip)?fields=\(fields)") else {
+            throw APIError.badURL
+        }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 8
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        guard let http = resp as? HTTPURLResponse else { throw APIError.badResponse(-1) }
+        guard http.statusCode == 200 else { throw APIError.badResponse(http.statusCode) }
+        guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              (root["status"] as? String) == "success" else {
+            throw APIError.unparsable(String(data: data, encoding: .utf8) ?? "")
+        }
+
+        var info = NodeInfo()
+        info.ip = S.str(root, "query")
+        info.country = S.str(root, "country")
+        info.city = S.str(root, "city")
+        info.isp = S.str(root, "isp")
+        info.asnOrg = S.str(root, "asname")
+        if info.asnOrg.isEmpty { info.asnOrg = S.str(root, "org") }
+        if info.city.isEmpty { info.city = S.str(root, "regionName") }
+
+        let hosting = S.bool(root, "hosting")
+        let proxy = S.bool(root, "proxy")
+        let mobile = S.bool(root, "mobile")
+
+        if hosting {
+            info.kind = "机房"
+        } else if proxy {
+            info.kind = "代理"
+        } else if mobile {
+            info.kind = "移动"
+        } else {
+            info.kind = "住宅"
+        }
+
+        var risk = 10
+        if hosting { risk += 55 }
+        if proxy { risk += 35 }
+        if mobile { risk += 8 }
+        info.risk = min(100, risk)
+        return info
+    }
+
     // MARK: - ip-api（免 key，仅 http，最多 45 次/分钟）
     static func ipApi(ip: String = "") async throws -> ExitCheck {
         let target = ip.isEmpty ? "" : ip

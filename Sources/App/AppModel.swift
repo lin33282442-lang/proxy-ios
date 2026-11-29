@@ -68,7 +68,8 @@ final class AppModel: ObservableObject {
                 for node in slice {
                     let ip = node.host
                     group.addTask {
-                        (node.id, try? await IPCheck.quick(ip: ip))
+                        let info: IPCheck.NodeInfo? = try? await IPCheck.quick(ip: ip)
+                        return (node.id, info)
                     }
                 }
                 for await pair in group {
