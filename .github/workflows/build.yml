@@ -17,10 +17,6 @@ jobs:
       - name: 生成 Xcode 工程
         run: xcodegen generate
 
-      - name: 解析 SwiftPM 依赖
-        run: |
-          xcodebuild -project ProxyApp.xcodeproj -resolvePackageDependencies
-
       - name: 编译（不签名）
         run: |
           xcodebuild \

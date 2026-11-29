@@ -1,13 +1,13 @@
 import NetworkExtension
-import Tun2SocksKit
 import os.log
 
 /// SOCKS5 隧道（TUN + hev-socks5-tunnel 内核）。
-/// CliProxy 的白名单节点是 SOCKS5，系统级 HTTP 代理对它无效，
+/// CliProxy 白名单节点只支持 SOCKS5，系统级 HTTP 代理对它无效，
 /// 所以这里把 utun 的所有流量交给 hev 内核，由内核用 SOCKS5 转发出去。
 final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     private let log = Logger(subsystem: "com.doubao.ProxyApp.tunnel", category: "tunnel")
+    private var running = false
 
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
         guard let proto = protocolConfiguration as? NETunnelProviderProtocol,
@@ -66,9 +66,23 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             ])
             let config = lines.joined(separator: "\n")
 
+            guard let tunFD = PacketTunnelProvider.tunnelFileDescriptor() else {
+                self.log.error("utun fd not found")
+                completionHandler(NEVPNError(.configurationInvalid))
+                return
+            }
+
+            self.running = true
             completionHandler(nil)
 
-            Socks5Tunnel.run(withConfig: .string(content: config)) { code in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let code: Int32 = config.withCString { cstr in
+                    hev_socks5_tunnel_main_from_str(
+                        UnsafeRawPointer(cstr).assumingMemoryBound(to: UInt8.self),
+                        UInt32(config.utf8.count),
+                        tunFD)
+                }
+                self.running = false
                 self.log.error("socks5 tunnel exited with code \(code)")
             }
         }
@@ -76,13 +90,43 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
         log.info("stop tunnel, reason \(reason.rawValue)")
-        Socks5Tunnel.quit()
-        completionHandler()
+        hev_socks5_tunnel_quit()
+        DispatchQueue.global().asyncAfter(deadline: .now() + 1) {
+            completionHandler()
+        }
     }
 
     override func handleAppMessage(_ messageData: Data, completionHandler: ((Data?) -> Void)?) {
-        let stats = Socks5Tunnel.stats
-        let text = "up:\(stats.up.bytes)/\(stats.up.packets) down:\(stats.down.bytes)/\(stats.down.packets)"
+        var txPackets = 0, txBytes = 0, rxPackets = 0, rxBytes = 0
+        hev_socks5_tunnel_stats(&txPackets, &txBytes, &rxPackets, &rxBytes)
+        let text = "up:\(txBytes)/\(txPackets) down:\(rxBytes)/\(rxPackets)"
         completionHandler?(Data(text.utf8))
+    }
+
+    /// 系统给扩展的 utun fd（com.apple.net.utun_control）
+    private static func tunnelFileDescriptor() -> Int32? {
+        var ctlInfo = ctl_info()
+        withUnsafeMutablePointer(to: &ctlInfo.ctl_name) {
+            $0.withMemoryRebound(to: CChar.self, capacity: MemoryLayout.size(ofValue: $0.pointee)) {
+                _ = strcpy($0, "com.apple.net.utun_control")
+            }
+        }
+        for fd: Int32 in 0...1024 {
+            var addr = sockaddr_ctl()
+            var ret: Int32 = -1
+            var len = socklen_t(MemoryLayout.size(ofValue: addr))
+            withUnsafeMutablePointer(to: &addr) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    ret = getpeername(fd, $0, &len)
+                }
+            }
+            if ret != 0 || addr.sc_family != AF_SYSTEM { continue }
+            if ctlInfo.ctl_id == 0 {
+                ret = ioctl(fd, CTLIOCGINFO, &ctlInfo)
+                if ret != 0 { continue }
+            }
+            if addr.sc_id == ctlInfo.ctl_id { return fd }
+        }
+        return nil
     }
 }
