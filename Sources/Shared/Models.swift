@@ -62,7 +62,7 @@ struct ExitCheck: Codable {
 
 // 接口配置
 struct APIConfig: Codable {
-    var url: String = ""
+    var url: String = "https://api.cliproxy.io/white/api?region=US&num=1&time=10&format=rn&type=txt"
     var method: String = "GET"            // GET / POST
     var token: String = ""                // 数据源 token
     var format: String = "text"           // text 文本行 / json
