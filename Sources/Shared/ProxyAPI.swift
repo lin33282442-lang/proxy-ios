@@ -1,17 +1,25 @@
 import Foundation
 
 enum APIError: LocalizedError {
-    case badURL, badResponse(Int), empty
+    case badURL
+    case badResponse(Int)
+    case empty
+    case unparsable(String)
     var errorDescription: String? {
         switch self {
         case .badURL: return "接口地址不正确"
         case .badResponse(let c): return "接口返回 HTTP \(c)"
-        case .empty: return "接口没有返回可用节点"
+        case .empty: return "接口没有返回内容"
+        case .unparsable(let raw): return "返回内容无法识别：" + raw
         }
     }
 }
 
 enum ProxyAPI {
+    static func httpCode(_ resp: URLResponse) -> Int {
+        (resp as? HTTPURLResponse)?.statusCode ?? -1
+    }
+
     /// 从用户自己的接口拉取节点：文本行 `host:port:user:pass` 或 JSON（按字段映射）
     static func fetchNodes(_ cfg: APIConfig) async throws -> [ProxyNode] {
         guard let url = URL(string: cfg.url), url.scheme == "https" || url.scheme == "http" else {
@@ -33,12 +41,17 @@ enum ProxyAPI {
         if let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
             throw APIError.badResponse(http.statusCode)
         }
-        guard let text = String(data: data, encoding: .utf8), !text.isEmpty else {
-            throw APIError.empty
+        let rawText = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) ?? ""
+        let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else {
+            throw APIError.unparsable("空响应（\(data.count) 字节）")
         }
 
         let nodes = cfg.format == "json" ? parseJSON(text, cfg) : parseLines(text)
-        guard !nodes.isEmpty else { throw APIError.empty }
+        guard !nodes.isEmpty else {
+            let snippet = text.prefix(120).replacingOccurrences(of: "\n", with: " ⏎ ")
+            throw APIError.unparsable("HTTP \(httpCode(resp)) · \(data.count) 字节 · \(snippet)")
+        }
         return nodes
     }
 
