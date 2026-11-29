@@ -10,10 +10,10 @@ struct ProxyApp: App {
     }
 }
 
-/// 启动门：先画一个极简页面，确认 SwiftUI 渲染链是否正常，再决定是否进入主界面。
+/// 启动门：先画一个极简页面，确认 SwiftUI 渲染链正常后再进入主界面。
 struct DiagGate: View {
     @ObservedObject var model: AppModel
-    @AppStorage("diag.enterReal") private var enterReal = false
+    @AppStorage("diag.enterReal.v2") private var enterReal = false
     @State private var clicked = false
 
     var body: some View {
@@ -22,7 +22,7 @@ struct DiagGate: View {
         } else {
             VStack(spacing: 18) {
                 Text("UI OK").font(.system(size: 40, weight: .bold))
-                Text("渲染正常 · v1.3 · \(UIDevice.current.systemVersion)")
+                Text("渲染正常 · v1.4 · \(UIDevice.current.systemVersion)")
                     .font(.subheadline).foregroundStyle(.secondary)
                 if clicked {
                     Text("正在打开主界面…（如卡住说明主界面布局有问题）")
@@ -41,24 +41,83 @@ struct DiagGate: View {
     }
 }
 
+// MARK: - 外壳（自绘标题 + 底部标签栏，不使用 TabView / NavigationView）
+
+private let bgColor = Color(red: 0.95, green: 0.95, blue: 0.97)
+private let green = Color(red: 0.13, green: 0.62, blue: 0.29)
+private let blue = Color(red: 0.04, green: 0.52, blue: 1)
+
 struct RootView: View {
     @EnvironmentObject var model: AppModel
+    @State private var tab = 0
+
     var body: some View {
-        TabView {
-            ConnectView().tabItem { Label("连接", systemImage: "bolt.horizontal.circle") }
-            NodesView().tabItem { Label("节点", systemImage: "list.bullet.circle") }
-            RulesView().tabItem { Label("分流", systemImage: "arrow.triangle.branch") }
-            SettingsView().tabItem { Label("接口", systemImage: "square.and.arrow.down") }
+        VStack(spacing: 0) {
+            ZStack {
+                switch tab {
+                case 0: ConnectView()
+                case 1: NodesView()
+                case 2: RulesView()
+                default: SettingsView()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            Divider()
+
+            HStack(spacing: 0) {
+                tabItem(0, "连接", "bolt.horizontal.circle")
+                tabItem(1, "节点", "list.bullet.circle")
+                tabItem(2, "分流", "arrow.triangle.branch")
+                tabItem(3, "接口", "square.and.arrow.down")
+            }
+            .padding(.top, 8)
+            .padding(.bottom, 4)
+            .background(Color.white)
         }
-        .tint(Color(red: 0.13, green: 0.62, blue: 0.29))
+        .background(bgColor)
+    }
+
+    private func tabItem(_ index: Int, _ title: String, _ icon: String) -> some View {
+        Button {
+            tab = index
+        } label: {
+            VStack(spacing: 3) {
+                Image(systemName: icon).font(.system(size: 19))
+                Text(title).font(.system(size: 10))
+            }
+            .frame(maxWidth: .infinity)
+            .foregroundStyle(tab == index ? green : Color(white: 0.55))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct PageHeader: View {
+    let title: String
+    var trailing: String? = nil
+    var body: some View {
+        HStack {
+            Text(title).font(.system(size: 22, weight: .bold))
+            Spacer()
+            if let trailing {
+                Text(trailing).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+        .padding(.bottom, 4)
     }
 }
 
 // MARK: - 连接
+
 struct ConnectView: View {
     @EnvironmentObject var model: AppModel
+
     var body: some View {
-        NavigationView {
+        VStack(spacing: 0) {
+            PageHeader(title: "连接")
             ScrollView {
                 VStack(spacing: 14) {
                     statusCard
@@ -68,7 +127,7 @@ struct ConnectView: View {
                     sectionTitle("连接设置")
                     VStack(spacing: 0) {
                         ToggleRow(icon: "headphones", title: "自动切换出口",
-                                  subtitle: "延迟超 \(800) ms 时换一条",
+                                  subtitle: "延迟超 800 ms 时换一条",
                                   isOn: $model.settings.rules.autoReconnect)
                         Divider().padding(.leading, 52)
                         ToggleRow(icon: "wifi", title: "仅 Wi-Fi 下自动连接",
@@ -91,8 +150,7 @@ struct ConnectView: View {
                 }
                 .padding(16)
             }
-            .background(Color(red: 0.95, green: 0.95, blue: 0.97))
-            .navigationTitle("连接")
+            .background(bgColor)
             .task { model.loadTunnelManagerIfNeeded() }
         }
     }
@@ -103,11 +161,11 @@ struct ConnectView: View {
                 Circle().fill(color).frame(width: 7, height: 7)
                 Text(statusText).font(.subheadline.weight(.medium)).foregroundStyle(color)
                 Spacer()
-                Text(model.check?.location.isEmpty == false ? model.check!.location : "出口未知")
+                Text(model.check?.location.isEmpty == false ? (model.check?.location ?? "") : "出口未知")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Text("当前出口 IP").font(.caption).foregroundStyle(.secondary)
-            Text(model.check?.ip.isEmpty == false ? model.check!.ip : (model.selected?.host ?? "—"))
+            Text(model.check?.ip.isEmpty == false ? (model.check?.ip ?? "") : (model.selected?.host ?? "—"))
                 .font(.system(size: 34, weight: .semibold, design: .rounded))
 
             HStack(spacing: 6) {
@@ -144,23 +202,26 @@ struct ConnectView: View {
                 Text(model.check.map { $0.risk >= 0 ? "风险 \($0.risk)" : "无风险值" } ?? "—")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color(white: 0.95))
-                    Capsule().fill(color)
-                        .frame(width: geo.size.width * riskRatio)
+            // 不用 GeometryReader：整条底槽 + 按比例缩放的彩色条
+            Capsule()
+                .fill(Color(white: 0.94))
+                .frame(height: 7)
+                .overlay(alignment: .leading) {
+                    Capsule()
+                        .fill(color)
+                        .scaleEffect(x: riskRatio, y: 1, anchor: .leading)
+                        .frame(height: 7)
                 }
-            }
-            .frame(height: 7)
+                .clipShape(Capsule())
 
             HStack(spacing: 18) {
                 metric("IP 类型", model.check?.ipType ?? "—")
                 metric("原生", model.check.map { $0.isNative ? "是" : "否" } ?? "—")
-                metric("ASN", model.check?.asn.isEmpty == false ? model.check!.asn : "—")
+                metric("ASN", model.check?.asn.isEmpty == false ? (model.check?.asn ?? "") : "—")
                 metric("延迟", model.selected.map { $0.latency > 0 ? "\($0.latency) ms" : "—" } ?? "—")
             }
             Button("重新检测") { Task { await model.detectExit(for: model.selected) } }
-                .font(.footnote).foregroundStyle(Color(red: 0.04, green: 0.52, blue: 1))
+                .font(.footnote).foregroundStyle(blue)
         }
         .padding(14)
         .background(Color.white, in: RoundedRectangle(cornerRadius: 14))
@@ -171,14 +232,16 @@ struct ConnectView: View {
         guard risk > 0 else { return 0.02 }
         return CGFloat(min(1, max(0.02, Double(risk) / 100)))
     }
+
     private var color: Color {
         guard model.state == .connected else { return Color(white: 0.55) }
         switch model.check?.risk ?? -1 {
-        case -1...15: return Color(red: 0.13, green: 0.62, blue: 0.29)
+        case -1...15: return green
         case ...40: return Color(red: 0.85, green: 0.6, blue: 0.1)
         default: return Color(red: 0.85, green: 0.2, blue: 0.2)
         }
     }
+
     private var statusText: String {
         switch model.state {
         case .connected: return "已连接"
@@ -190,6 +253,7 @@ struct ConnectView: View {
 }
 
 // MARK: - 节点
+
 struct NodesView: View {
     @EnvironmentObject var model: AppModel
     @State private var query = ""
@@ -210,7 +274,8 @@ struct NodesView: View {
     }
 
     var body: some View {
-        NavigationView {
+        VStack(spacing: 0) {
+            PageHeader(title: "节点", trailing: "\(model.nodes.count) 条")
             VStack(spacing: 10) {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
@@ -224,24 +289,29 @@ struct NodesView: View {
                         ForEach(["全部", "低延迟", "纯净", "原生"], id: \.self) { item in
                             Button(item) { filter = item }
                                 .font(.caption).padding(.horizontal, 11).padding(.vertical, 6)
-                                .background(filter == item ? Color(red: 0.04, green: 0.52, blue: 1).opacity(0.12) : .white,
+                                .background(filter == item ? blue.opacity(0.12) : .white,
                                             in: RoundedRectangle(cornerRadius: 9))
-                                .foregroundStyle(filter == item ? Color(red: 0.04, green: 0.52, blue: 1) : .primary)
+                                .foregroundStyle(filter == item ? blue : .primary)
+                                .buttonStyle(.plain)
                         }
                     }
                 }
+                .frame(height: 32)
 
-                VStack(spacing: 0) {
-                    ForEach(Array(filtered.enumerated()), id: \.element.id) { index, node in
-                        Button { detail = node } label: { row(node) }
-                            .buttonStyle(.plain)
-                        if index < filtered.count - 1 { Divider().padding(.leading, 14) }
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(Array(filtered.enumerated()), id: \.element.id) { index, node in
+                            Button { detail = node } label: { row(node) }
+                                .buttonStyle(.plain)
+                            if index < filtered.count - 1 { Divider().padding(.leading, 14) }
+                        }
+                        if filtered.isEmpty {
+                            Text(model.loading ? "拉取中…" : "暂无节点，去接口页拉取")
+                                .font(.footnote).foregroundStyle(.secondary).padding(28)
+                        }
                     }
-                    if filtered.isEmpty {
-                        Text(model.loading ? "拉取中…" : "暂无节点，去接口页拉取").font(.footnote).foregroundStyle(.secondary).padding(28)
-                    }
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: 14))
                 }
-                .background(Color.white, in: RoundedRectangle(cornerRadius: 14))
 
                 HStack {
                     Button("重新拉取") { Task { await model.refresh() } }
@@ -250,11 +320,11 @@ struct NodesView: View {
                         .buttonStyle(PrimaryButton())
                 }
             }
-            .padding(16)
-            .background(Color(red: 0.95, green: 0.95, blue: 0.97))
-            .navigationTitle("节点")
-            .sheet(item: $detail) { NodeDetailView(node: $0) }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 16)
         }
+        .background(bgColor)
+        .sheet(item: $detail) { NodeDetailView(node: $0) }
     }
 
     private func row(_ node: ProxyNode) -> some View {
@@ -262,7 +332,7 @@ struct NodesView: View {
             Text(node.region.isEmpty ? "US" : String(node.region.prefix(2)))
                 .font(.caption2.weight(.semibold))
                 .frame(width: 26, height: 26)
-                .background(Color(red: 0.04, green: 0.52, blue: 1).opacity(0.1), in: RoundedRectangle(cornerRadius: 7))
+                .background(blue.opacity(0.1), in: RoundedRectangle(cornerRadius: 7))
             VStack(alignment: .leading, spacing: 3) {
                 Text(node.host).font(.system(.subheadline, design: .monospaced))
                 Text("\(node.region.isEmpty ? "未知" : node.region) · \(node.ipType) · 风险 \(node.risk >= 0 ? "\(node.risk)" : "—")")
@@ -274,7 +344,7 @@ struct NodesView: View {
                 .padding(.horizontal, 6).padding(.vertical, 3)
                 .background(latencyColor(node).opacity(0.14), in: RoundedRectangle(cornerRadius: 6))
             if model.selected?.id == node.id {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(red: 0.13, green: 0.62, blue: 0.29))
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(green)
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
@@ -283,7 +353,7 @@ struct NodesView: View {
 
     private func latencyColor(_ node: ProxyNode) -> Color {
         guard node.latency > 0 else { return .gray }
-        if node.latency < 80 { return Color(red: 0.13, green: 0.62, blue: 0.29) }
+        if node.latency < 80 { return green }
         if node.latency < 150 { return .orange }
         return .red
     }
@@ -295,7 +365,14 @@ struct NodeDetailView: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationView {
+        VStack(spacing: 0) {
+            HStack {
+                Text("节点详情").font(.system(size: 17, weight: .semibold))
+                Spacer()
+                Button("关闭") { dismiss() }.font(.subheadline)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 14)
+
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(alignment: .top) {
@@ -309,7 +386,7 @@ struct NodeDetailView: View {
                             Text(node.risk >= 0 ? node.riskLabel : "未检测").font(.caption2).foregroundStyle(.secondary)
                         }
                     }
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                    HStack(spacing: 8) {
                         info("端口", "\(node.port)")
                         info("认证", node.username.isEmpty ? "无需" : "有")
                         info("原生 IP", node.isNative ? "是" : "否")
@@ -333,123 +410,157 @@ struct NodeDetailView: View {
                 }
                 .padding(16)
             }
-            .navigationTitle("节点详情")
-            .navigationBarTitleDisplayMode(.inline)
         }
+        .background(bgColor)
     }
 
     private func info(_ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title).font(.caption2).foregroundStyle(.secondary)
-            Text(value).font(.subheadline)
+            Text(value).font(.caption)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
+        .padding(8)
         .background(Color(white: 0.96), in: RoundedRectangle(cornerRadius: 10))
     }
 }
 
 // MARK: - 分流
+
 struct RulesView: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        NavigationView {
+        VStack(spacing: 0) {
+            PageHeader(title: "分流")
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Picker("模式", selection: $model.settings.rules.mode) {
-                        Text("全局代理").tag("global")
-                        Text("按 App 分流").tag("perApp")
-                    }
-                    .pickerStyle(.segmented)
-
-                    Text("iOS 不允许第三方 App 指定「哪些 App 走代理」，均使用 NEProxySettings 无法按 App 分流；系统级只能全局代理。按 App 分流需 MDM 下发的 Per-App VPN 配置或封装成企业配置。")
-                        .font(.caption).foregroundStyle(.secondary)
-
-                    sectionTitle("代理设置")
                     VStack(spacing: 0) {
                         ToggleRow(icon: "wifi", title: "仅 Wi-Fi 下自动连接", subtitle: "蜂窝数据下保持断开", isOn: $model.settings.rules.wifiOnly)
                         Divider().padding(.leading, 52)
                         ToggleRow(icon: "arrow.triangle.2.circlepath", title: "出口失败自动切换", subtitle: "连续失败 2 次换一条节点", isOn: $model.settings.rules.autoReconnect)
                     }
                     .background(Color.white, in: RoundedRectangle(cornerRadius: 14))
+
+                    sectionTitle("分流方式")
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) {
+                            modeChip("全局代理", active: true)
+                            modeChip("按 App 分流", active: false)
+                        }
+                        Text("iOS 不允许第三方 App 指定哪些 App 走代理，NEProxySettings 只能做全局。按 App 分流需要 MDM 下发的 Per-App VPN 配置。")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: 14))
                 }
                 .padding(16)
             }
-            .background(Color(red: 0.95, green: 0.95, blue: 0.97))
-            .navigationTitle("分流")
         }
+        .background(bgColor)
+    }
+
+    private func modeChip(_ title: String, active: Bool) -> some View {
+        Text(title)
+            .font(.caption.weight(.medium))
+            .padding(.horizontal, 12).padding(.vertical, 6)
+            .background(active ? green.opacity(0.14) : Color(white: 0.94),
+                        in: RoundedRectangle(cornerRadius: 9))
+            .foregroundStyle(active ? green : .secondary)
     }
 }
 
 // MARK: - 接口
+
 struct SettingsView: View {
     @EnvironmentObject var model: AppModel
-    @State private var busy = false
 
     var body: some View {
-        NavigationView {
-            Form {
-                Section("数据源") {
-                    TextField("https://api.yoursite.com/v1/proxies", text: $model.settings.api.url)
-                        .keyboardType(.URL).autocapitalization(.none).font(.system(.footnote, design: .monospaced))
-                    Picker("请求方式", selection: $model.settings.api.method) {
-                        Text("GET").tag("GET"); Text("POST").tag("POST")
-                    }.pickerStyle(.segmented)
-                    Picker("返回格式", selection: $model.settings.api.format) {
-                        Text("文本行").tag("text"); Text("JSON").tag("json")
-                    }.pickerStyle(.segmented)
-                    TextField("Token（可选，Bearer）", text: $model.settings.api.token)
-                        .autocapitalization(.none).font(.system(.footnote, design: .monospaced))
-                }
+        VStack(spacing: 0) {
+            PageHeader(title: "接口")
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    sectionTitle("数据源")
+                    VStack(alignment: .leading, spacing: 10) {
+                        TextField("https://api.yoursite.com/v1/proxies", text: $model.settings.api.url)
+                            .keyboardType(.URL).autocapitalization(.none)
+                            .font(.system(.footnote, design: .monospaced))
+                            .padding(10)
+                            .background(Color(white: 0.96), in: RoundedRectangle(cornerRadius: 10))
 
-                if model.settings.api.format == "json" {
-                    Section("字段映射") {
-                        TextField("host 字段名", text: $model.settings.api.fieldHost)
-                        TextField("port 字段名", text: $model.settings.api.fieldPort)
-                        TextField("user 字段名", text: $model.settings.api.fieldUser)
-                        TextField("pass 字段名", text: $model.settings.api.fieldPass)
-                    }
-                }
+                        Picker("请求方式", selection: $model.settings.api.method) {
+                            Text("GET").tag("GET"); Text("POST").tag("POST")
+                        }.pickerStyle(.segmented)
 
-                Section {
-                    Picker("检测源", selection: $model.settings.api.detector) {
-                        Text("ping0.cc 免费").tag("ping0")
-                        Text("ipapi.is").tag("ipapi.is")
-                        Text("AbuseIPDB").tag("abuseipdb")
-                    }
-                    if model.settings.api.detector == "ping0" {
-                        TextField("ping0 apikey（付费才有风险值）", text: $model.settings.api.ping0Key)
-                    }
-                    if model.settings.api.detector == "ipapi.is" {
-                        TextField("ipapi.is key（免费 1000 次/天）", text: $model.settings.api.ipapiIsKey)
-                    }
-                    if model.settings.api.detector == "abuseipdb" {
-                        TextField("AbuseIPDB key（免费 1000 次/天）", text: $model.settings.api.abuseKey)
-                    }
-                } header: {
-                    Text("出口检测")
-                } footer: {
-                    Text("免费方案：ipapi.is 与 AbuseIPDB 均有每日 1000 次免费额度，可看到机房/代理/VPN 标记与风险值；未填 Key 自动回退 ip-api（免注册，仅 http，含 proxy/hosting 标记）。ping0.cc 免费接口只返回位置与 ASN。")
-                }
+                        Picker("返回格式", selection: $model.settings.api.format) {
+                            Text("文本行").tag("text"); Text("JSON").tag("json")
+                        }.pickerStyle(.segmented)
 
-                Section {
-                    Button {
-                        Task { await model.refresh() }
-                    } label: {
-                        HStack {
-                            Spacer(); Text(busy || model.loading ? "拉取中…" : "测试连接并导入一次"); Spacer()
+                        TextField("Token（可选，Bearer）", text: $model.settings.api.token)
+                            .autocapitalization(.none).font(.system(.footnote, design: .monospaced))
+                            .padding(10)
+                            .background(Color(white: 0.96), in: RoundedRectangle(cornerRadius: 10))
+
+                        if model.settings.api.format == "json" {
+                            Text("字段映射").font(.caption).foregroundStyle(.secondary)
+                            TextField("host 字段名", text: $model.settings.api.fieldHost)
+                                .textFieldStyle(.roundedBorder).font(.footnote)
+                            TextField("port 字段名", text: $model.settings.api.fieldPort)
+                                .textFieldStyle(.roundedBorder).font(.footnote)
+                            TextField("user 字段名", text: $model.settings.api.fieldUser)
+                                .textFieldStyle(.roundedBorder).font(.footnote)
+                            TextField("pass 字段名", text: $model.settings.api.fieldPass)
+                                .textFieldStyle(.roundedBorder).font(.footnote)
                         }
+
+                        Button {
+                            Task { await model.refresh() }
+                        } label: {
+                            Text(model.loading ? "拉取中…" : "测试连接并导入一次")
+                        }
+                        .buttonStyle(PrimaryButton())
+                        .disabled(model.settings.api.url.isEmpty || model.loading)
                     }
-                    .disabled(model.settings.api.url.isEmpty || model.loading)
+                    .padding(14)
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: 14))
+
+                    sectionTitle("出口检测")
+                    VStack(alignment: .leading, spacing: 10) {
+                        Picker("检测源", selection: $model.settings.api.detector) {
+                            Text("ping0.cc 免费").tag("ping0")
+                            Text("ipapi.is").tag("ipapi.is")
+                            Text("AbuseIPDB").tag("abuseipdb")
+                        }.pickerStyle(.segmented)
+
+                        if model.settings.api.detector == "ping0" {
+                            TextField("ping0 apikey（付费才有风险值）", text: $model.settings.api.ping0Key)
+                                .textFieldStyle(.roundedBorder).font(.footnote)
+                        }
+                        if model.settings.api.detector == "ipapi.is" {
+                            TextField("ipapi.is key（免费 1000 次/天）", text: $model.settings.api.ipapiIsKey)
+                                .textFieldStyle(.roundedBorder).font(.footnote)
+                        }
+                        if model.settings.api.detector == "abuseipdb" {
+                            TextField("AbuseIPDB key（免费 1000 次/天）", text: $model.settings.api.abuseKey)
+                                .textFieldStyle(.roundedBorder).font(.footnote)
+                        }
+
+                        Text("免费方案：ipapi.is 与 AbuseIPDB 均有每日 1000 次额度，能看到机房/代理/VPN 标记与风险值；未填 Key 自动回退 ip-api（免注册，仅 http）。ping0.cc 免费接口只返回位置与 ASN。")
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
+                    .padding(14)
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: 14))
                 }
+                .padding(16)
             }
-            .navigationTitle("接口")
         }
+        .background(bgColor)
     }
 }
 
 // MARK: - 通用组件
+
 private struct ToggleRow: View {
     let icon: String
     let title: String
@@ -461,7 +572,7 @@ private struct ToggleRow: View {
             Image(systemName: icon)
                 .font(.footnote)
                 .frame(width: 26, height: 26)
-                .background(Color(red: 0.13, green: 0.62, blue: 0.29).opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
+                .background(green.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.subheadline)
                 Text(subtitle).font(.caption2).foregroundStyle(.secondary)
@@ -479,7 +590,7 @@ private struct PrimaryButton: ButtonStyle {
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity, minHeight: 44)
-            .background(Color(red: 0.13, green: 0.62, blue: 0.29), in: RoundedRectangle(cornerRadius: 11))
+            .background(green, in: RoundedRectangle(cornerRadius: 11))
             .opacity(configuration.isPressed ? 0.85 : 1)
     }
 }
