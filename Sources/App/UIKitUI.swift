@@ -213,6 +213,33 @@ final class RootViewController: UITabBarController {
     }
 }
 
+// MARK: - 本机公网 IP
+
+func extractIPv4(_ s: String) -> String? {
+    let pattern = "(\\d{1,3}\\.){3}\\d{1,3}"
+    if let r = s.range(of: pattern, options: .regularExpression) {
+        return String(s[r])
+    }
+    return nil
+}
+
+func fetchPublicIP() async -> String? {
+    let endpoints = ["https://api.ipify.org?format=json",
+                     "https://ipapi.co/ip/",
+                     "https://ifconfig.me/ip"]
+    for ep in endpoints {
+        guard let url = URL(string: ep) else { continue }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 12
+        req.setValue("text/plain", forHTTPHeaderField: "Accept")
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse, http.statusCode == 200,
+              let text = String(data: data, encoding: .utf8) else { continue }
+        if let ip = extractIPv4(text) { return ip }
+    }
+    return nil
+}
+
 // MARK: - 连接页
 
 final class ConnectViewController: UIViewController {
@@ -839,6 +866,8 @@ final class SettingsViewController: UIViewController {
     private let detectorControl = UISegmentedControl(items: ["ping0.cc 免费", "ipapi.is", "AbuseIPDB"])
     private let keyField = UITextField()
     private let pullStatus = mkLabel(nil, size: 11, color: .secondaryLabel)
+    private let localIPLabel = mkMonoLabel("读取中…", size: 20)
+    private let localIPNote = mkLabel("复制这一串，粘到 CliProxy 白名单里", size: 11, color: .secondaryLabel)
     private var bag = Set<AnyCancellable>()
     private lazy var pullButton = mkButton("测试连接并导入一次", primary: true, target: self, action: #selector(onPull))
 
@@ -921,6 +950,8 @@ final class SettingsViewController: UIViewController {
             stack.widthAnchor.constraint(equalTo: scroll.widthAnchor, constant: -32)
         ])
         stack.addArrangedSubview(mkPageHeader("接口"))
+        stack.addArrangedSubview(mkSectionTitle("本机出口 IP"))
+        stack.addArrangedSubview(buildLocalIPCard())
         stack.addArrangedSubview(mkSectionTitle("数据源"))
         stack.addArrangedSubview(sourceCard)
         stack.addArrangedSubview(mkSectionTitle("出口检测"))
@@ -944,9 +975,59 @@ final class SettingsViewController: UIViewController {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.renderPull() }
             .store(in: &bag)
+
+        loadLocalIP()
     }
 
     @objc private func endEditingNow() { view.endEditing(true) }
+
+    private func buildLocalIPCard() -> UIView {
+        let refreshButton = UIButton(type: .system)
+        refreshButton.setTitle("刷新", for: .normal)
+        refreshButton.setTitleColor(kBlue, for: .normal)
+        refreshButton.titleLabel?.font = UIFont.systemFont(ofSize: 13)
+        refreshButton.addTarget(self, action: #selector(onRefreshLocalIP), for: .touchUpInside)
+
+        let copyButton = UIButton(type: .system)
+        copyButton.setTitle("复制 IP", for: .normal)
+        copyButton.setTitleColor(.white, for: .normal)
+        copyButton.titleLabel?.font = UIFont.systemFont(ofSize: 13, weight: .semibold)
+        copyButton.backgroundColor = kBlue
+        copyButton.layer.cornerRadius = 9
+        copyButton.contentEdgeInsets = UIEdgeInsets(top: 6, left: 14, bottom: 6, right: 14)
+        copyButton.addTarget(self, action: #selector(onCopyLocalIP), for: .touchUpInside)
+
+        let head = UIStackView(arrangedSubviews: [localIPLabel, UIView(), copyButton, refreshButton])
+        head.axis = .horizontal
+        head.spacing = 8
+        head.alignment = .center
+
+        return mkCard([head, localIPNote], pad: 14)
+    }
+
+    @objc private func onRefreshLocalIP() { loadLocalIP() }
+
+    @objc private func onCopyLocalIP() {
+        let text = localIPLabel.text ?? ""
+        guard text.contains(".") else { return }
+        UIPasteboard.general.string = text
+        localIPNote.text = "已复制 \(text)，去白名单里粘贴"
+        localIPNote.textColor = kGreen
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+            self?.localIPNote.text = "复制这一串，粘到 CliProxy 白名单里"
+            self?.localIPNote.textColor = .secondaryLabel
+        }
+    }
+
+    private func loadLocalIP() {
+        localIPLabel.text = "读取中…"
+        localIPLabel.textColor = .secondaryLabel
+        Task {
+            let ip = await fetchPublicIP()
+            localIPLabel.text = ip ?? "读取失败，点刷新重试"
+            localIPLabel.textColor = ip == nil ? .systemRed : .label
+        }
+    }
 
     private func renderPull() {
         let title = model.loading ? "拉取中…" : "测试连接并导入一次"
