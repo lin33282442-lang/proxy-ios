@@ -672,9 +672,10 @@ final class NodesViewController: UIViewController, UITableViewDataSource, UITabl
         table.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(table)
 
+        let pasteButton = mkButton("粘贴导入", primary: false, target: self, action: #selector(onPaste))
         let reloadButton = mkButton("重新拉取", primary: false, target: self, action: #selector(onReload))
         let speedButton = mkButton("全部测速", primary: true, target: self, action: #selector(onSpeed))
-        let buttons = UIStackView(arrangedSubviews: [reloadButton, speedButton])
+        let buttons = UIStackView(arrangedSubviews: [pasteButton, reloadButton, speedButton])
         buttons.axis = .horizontal
         buttons.spacing = 10
         buttons.distribution = .fillEqually
@@ -733,13 +734,23 @@ final class NodesViewController: UIViewController, UITableViewDataSource, UITabl
     /// 搜索框回车：若内容是 socks5 链接，直接导入并选中该节点
     @objc private func onSearchReturn() {
         let text = search.text ?? ""
-        if let node = ProxyAPI.parseLines(text).first {
-            model.importNode(node)
+        let list = ProxyAPI.parseLoose(text)
+        if !list.isEmpty {
+            let added = model.importNodes(list)
             search.text = ""
             refreshTable()
+            model.banner = added > 0 ? "已导入 \(added) 条节点" : "这些节点已经在列表里了"
             Task { await model.detectNodesQuality() }
         }
         view.endEditing(true)
+    }
+
+    @objc private func onPaste() {
+        view.endEditing(true)
+        let vc = PasteImportViewController(model: model)
+        let nav = UINavigationController(rootViewController: vc)
+        nav.modalPresentationStyle = .pageSheet
+        present(nav, animated: true)
     }
     @objc private func onFilter() { refreshTable() }
     @objc private func onReload() { Task { await model.refresh() } }
@@ -1218,4 +1229,77 @@ final class SettingsViewController: UIViewController {
             }
         }
     }
+}
+
+// MARK: - 粘贴导入
+
+/// 把一整段 SK5 链接（可多行、一行多条、账号带空格）粘进来批量导入
+final class PasteImportViewController: UIViewController {
+    private let model: AppModel
+    private let textView = UITextView()
+    private let hintLabel = mkLabel(nil, size: 12, color: .secondaryLabel)
+
+    init(model: AppModel) {
+        self.model = model
+        super.init(nibName: nil, bundle: nil)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "粘贴导入"
+        view.backgroundColor = kBg
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "导入", style: .done,
+                                                            target: self, action: #selector(onImport))
+        navigationItem.leftBarButtonItem = UIBarButtonItem(title: "关闭", style: .plain,
+                                                           target: self, action: #selector(close))
+
+        hintLabel.numberOfLines = 0
+        hintLabel.text = "支持 host:port:账号:密码、socks5:host:port:账号:密码、socks5://账号:密码@host:port，一行多条或整段粘贴都行。"
+        hintLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        textView.font = UIFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+        textView.autocorrectionType = .no
+        textView.autocapitalizationType = .none
+        textView.keyboardType = .asciiCapable
+        textView.textContainerInset = UIEdgeInsets(top: 12, left: 10, bottom: 12, right: 10)
+        textView.backgroundColor = .white
+        textView.layer.cornerRadius = 12
+        textView.text = UIPasteboard.general.string ?? ""
+        textView.translatesAutoresizingMaskIntoConstraints = false
+
+        view.addSubview(hintLabel)
+        view.addSubview(textView)
+        NSLayoutConstraint.activate([
+            hintLabel.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
+            hintLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
+            hintLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+            textView.topAnchor.constraint(equalTo: hintLabel.bottomAnchor, constant: 10),
+            textView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
+            textView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+            textView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12)
+        ])
+
+        // 打开时若剪贴板是空的，自动聚焦等用户手动长按粘贴
+        if textView.text.isEmpty { textView.becomeFirstResponder() }
+    }
+
+    @objc private func onImport() {
+        let list = ProxyAPI.parseLoose(textView.text ?? "")
+        guard !list.isEmpty else {
+            let alert = UIAlertController(title: "没认出节点",
+                                          message: "格式需含主机:端口:账号:密码",
+                                          preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "好", style: .default))
+            present(alert, animated: true)
+            return
+        }
+        let added = model.importNodes(list)
+        model.banner = added > 0 ? "已导入 \(added) 条节点（共识别 \(list.count) 条）" : "这些节点已经在列表里了"
+        dismiss(animated: true) {
+            Task { await self.model.detectNodesQuality() }
+        }
+    }
+
+    @objc private func close() { dismiss(animated: true) }
 }

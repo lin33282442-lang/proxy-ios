@@ -99,6 +99,46 @@ enum ProxyAPI {
         }
     }
 
+    /// 宽松解析：账号里带空格、全角冒号、一行多条、整段粘贴都能吃
+    /// 典型行：us2.cliproxy.io:3010:by8l1304656-region-US-st-New York-city-Flushing-sid-xxx-t-120:bai3dl5d
+    static func parseLoose(_ text: String) -> [ProxyNode] {
+        let normalized = text
+            .replacingOccurrences(of: "：", with: ":")
+            .replacingOccurrences(of: "\u{00A0}", with: " ")
+        var out: [ProxyNode] = []
+        for rawLine in normalized.split(whereSeparator: \.isNewline) {
+            let line = String(rawLine).trimmingCharacters(in: .whitespaces)
+            guard !line.isEmpty else { continue }
+            // 一行只有 4 段（host/port/user/pass）时按常规规则走，保留账号里的空格
+            let segs = line.split(separator: ":", omittingEmptySubsequences: false)
+            if segs.count == 4 || segs.count == 2 {
+                if let one = parseLines(line).first { out.append(one) }
+                continue
+            }
+            // 一行多条：用正则逐条捞
+            out.append(contentsOf: regexNodes(line))
+        }
+        return out
+    }
+
+    private static func regexNodes(_ text: String) -> [ProxyNode] {
+        let pattern = "([A-Za-z0-9][A-Za-z0-9.\\-]{2,}):([0-9]{2,6}):([^:\\r\\n]+?):([A-Za-z0-9._\\-]+)"
+        guard let re = try? NSRegularExpression(pattern: pattern) else { return [] }
+        let ns = text as NSString
+        var out: [ProxyNode] = []
+        for m in re.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            guard m.numberOfRanges == 5 else { continue }
+            let host = ns.substring(with: m.range(at: 1))
+            let portText = ns.substring(with: m.range(at: 2))
+            let user = ns.substring(with: m.range(at: 3))
+                .trimmingCharacters(in: .whitespaces)
+            let pass = ns.substring(with: m.range(at: 4))
+            guard let port = Int(portText), port > 0, !user.isEmpty else { continue }
+            out.append(ProxyNode(host: host, port: port, username: user, password: pass))
+        }
+        return out
+    }
+
     /// JSON：数组或 {data:[...]}，按用户填的字段名取值
     static func parseJSON(_ text: String, _ cfg: APIConfig) -> [ProxyNode] {
         guard let data = text.data(using: .utf8),

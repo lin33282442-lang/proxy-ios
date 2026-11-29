@@ -107,6 +107,20 @@ final class AppModel: ObservableObject {
         sortNodes()
     }
 
+    /// 批量导入（粘贴一大段 SK5 链接用）；返回真正新增的条数
+    @discardableResult
+    func importNodes(_ list: [ProxyNode]) -> Int {
+        var added = 0
+        for node in list {
+            if nodes.contains(where: { $0.host == node.host && $0.port == node.port && $0.username == node.username }) { continue }
+            nodes.append(node)
+            added += 1
+        }
+        if selected == nil { selected = nodes.first }
+        sortNodes()
+        return added
+    }
+
     func sortNodes() {
         nodes.sort { a, b in
             let ra = a.risk < 0 ? 101 : a.risk
