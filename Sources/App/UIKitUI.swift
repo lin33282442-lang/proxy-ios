@@ -888,6 +888,7 @@ final class SettingsViewController: UIViewController {
     private let pullStatus = mkLabel(nil, size: 11, color: .secondaryLabel)
     private let localIPLabel = mkMonoLabel("读取中…", size: 20)
     private let localIPNote = mkLabel("复制这一串，粘到 CliProxy 白名单里", size: 11, color: .secondaryLabel)
+    private let edgeIPLabel = mkMonoLabel("—", size: 16)
     private var bag = Set<AnyCancellable>()
     private lazy var pullButton = mkButton("测试连接并导入一次", primary: true, target: self, action: #selector(onPull))
 
@@ -1022,7 +1023,43 @@ final class SettingsViewController: UIViewController {
         head.spacing = 8
         head.alignment = .center
 
-        return mkCard([head, localIPNote], pad: 14)
+        let edgeCopy = UIButton(type: .system)
+        edgeCopy.setTitle("复制", for: .normal)
+        edgeCopy.setTitleColor(kBlue, for: .normal)
+        edgeCopy.titleLabel?.font = UIFont.systemFont(ofSize: 13, weight: .semibold)
+        edgeCopy.addTarget(self, action: #selector(onCopyEdgeIP), for: .touchUpInside)
+
+        let edgeTitle = mkLabel("接口看到的 IP", size: 11, color: .secondaryLabel)
+        let edgeRow = UIStackView(arrangedSubviews: [edgeTitle, UIView(), edgeIPLabel, edgeCopy])
+        edgeRow.axis = .horizontal
+        edgeRow.spacing = 6
+        edgeRow.alignment = .center
+
+        let hint = mkLabel("白名单要加「接口看到的 IP」这一串；拉取一次失败后它会自动出现", size: 11, color: .secondaryLabel)
+        hint.numberOfLines = 0
+
+        return mkCard([head, localIPNote, edgeRow, hint], pad: 14)
+    }
+
+    @objc private func onCopyEdgeIP() {
+        let text = edgeIPLabel.text ?? ""
+        guard text.contains(".") else { return }
+        UIPasteboard.general.string = text
+        edgeIPLabel.textColor = kGreen
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            self?.edgeIPLabel.textColor = .label
+        }
+    }
+
+    /// 从「xxx not added to whitelist」里取出接口实际看到的 IP
+    private func syncEdgeIPFromBanner() {
+        let banner = model.banner
+        guard banner.contains("not added to whitelist") else { return }
+        let pattern = "(\\d{1,3}\\.){3}\\d{1,3}"
+        if let r = banner.range(of: pattern, options: .regularExpression) {
+            let ip = String(banner[r])
+            if edgeIPLabel.text != ip { edgeIPLabel.text = ip }
+        }
     }
 
     @objc private func onRefreshLocalIP() { loadLocalIP() }
@@ -1056,6 +1093,7 @@ final class SettingsViewController: UIViewController {
         pullButton.alpha = model.loading ? 0.6 : 1
         pullStatus.text = model.banner
         pullStatus.textColor = model.banner.hasPrefix("拉取失败") ? UIColor.systemRed : UIColor.secondaryLabel
+        syncEdgeIPFromBanner()
     }
 
     private func applyDetector() {
