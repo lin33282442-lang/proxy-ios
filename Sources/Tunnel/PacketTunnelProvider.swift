@@ -66,7 +66,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             ])
             let config = lines.joined(separator: "\n")
 
-            guard let tunFD = PacketTunnelProvider.tunnelFileDescriptor() else {
+            let tunFDRaw = proxyapp_find_utun_fd()
+            guard tunFDRaw >= 0 else {
                 self.log.error("utun fd not found")
                 completionHandler(NEVPNError(.configurationInvalid))
                 return
@@ -80,7 +81,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                     hev_socks5_tunnel_main_from_str(
                         UnsafeRawPointer(cstr).assumingMemoryBound(to: UInt8.self),
                         UInt32(config.utf8.count),
-                        tunFD)
+                        tunFDRaw)
                 }
                 self.running = false
                 self.log.error("socks5 tunnel exited with code \(code)")
@@ -101,32 +102,5 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         hev_socks5_tunnel_stats(&txPackets, &txBytes, &rxPackets, &rxBytes)
         let text = "up:\(txBytes)/\(txPackets) down:\(rxBytes)/\(rxPackets)"
         completionHandler?(Data(text.utf8))
-    }
-
-    /// 系统给扩展的 utun fd（com.apple.net.utun_control）
-    private static func tunnelFileDescriptor() -> Int32? {
-        var ctlInfo = ctl_info()
-        withUnsafeMutablePointer(to: &ctlInfo.ctl_name) {
-            $0.withMemoryRebound(to: CChar.self, capacity: MemoryLayout.size(ofValue: $0.pointee)) {
-                _ = strcpy($0, "com.apple.net.utun_control")
-            }
-        }
-        for fd: Int32 in 0...1024 {
-            var addr = sockaddr_ctl()
-            var ret: Int32 = -1
-            var len = socklen_t(MemoryLayout.size(ofValue: addr))
-            withUnsafeMutablePointer(to: &addr) {
-                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                    ret = getpeername(fd, $0, &len)
-                }
-            }
-            if ret != 0 || addr.sc_family != AF_SYSTEM { continue }
-            if ctlInfo.ctl_id == 0 {
-                ret = ioctl(fd, CTLIOCGINFO, &ctlInfo)
-                if ret != 0 { continue }
-            }
-            if addr.sc_id == ctlInfo.ctl_id { return fd }
-        }
-        return nil
     }
 }
