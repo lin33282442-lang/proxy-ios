@@ -650,6 +650,7 @@ final class NodesViewController: UIViewController, UITableViewDataSource, UITabl
         table.layer.masksToBounds = true
         table.separatorInset = UIEdgeInsets(top: 0, left: 14, bottom: 0, right: 0)
         table.rowHeight = 58
+        table.keyboardDismissMode = .onDrag
         table.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(table)
 
@@ -693,7 +694,13 @@ final class NodesViewController: UIViewController, UITableViewDataSource, UITabl
             .sink { [weak self] _ in self?.refreshTable() }
             .store(in: &bag)
         refreshTable()
+
+        let tap = UITapGestureRecognizer(target: self, action: #selector(endEditingNow))
+        tap.cancelsTouchesInView = false
+        view.addGestureRecognizer(tap)
     }
+
+    @objc private func endEditingNow() { view.endEditing(true) }
 
     private func refreshTable() {
         countLabel.text = "共 \(model.nodes.count) 条 · 筛选后 \(filtered.count) 条"
@@ -972,6 +979,7 @@ final class SettingsViewController: UIViewController {
         stack.axis = .vertical
         stack.spacing = 14
         scroll.translatesAutoresizingMaskIntoConstraints = false
+        scroll.keyboardDismissMode = .interactive
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(scroll)
         scroll.addSubview(stack)
@@ -979,7 +987,7 @@ final class SettingsViewController: UIViewController {
             scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            scroll.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
             stack.topAnchor.constraint(equalTo: scroll.topAnchor, constant: 4),
             stack.leadingAnchor.constraint(equalTo: scroll.leadingAnchor, constant: 16),
             stack.trailingAnchor.constraint(equalTo: scroll.trailingAnchor, constant: -16),
@@ -1001,7 +1009,13 @@ final class SettingsViewController: UIViewController {
         fieldPass.text = model.settings.api.fieldPass
         mapStack.isHidden = !(model.settings.api.format == "json")
         applyDetector()
+
+        let tap = UITapGestureRecognizer(target: self, action: #selector(endEditingNow))
+        tap.cancelsTouchesInView = false
+        view.addGestureRecognizer(tap)
     }
+
+    @objc private func endEditingNow() { view.endEditing(true) }
 
     private func applyDetector() {
         switch model.settings.api.detector {
