@@ -492,7 +492,14 @@ final class ConnectViewController: UIViewController {
 final class NodeCell: UITableViewCell {
     static let reuseID = "NodeCell"
     private let badge = mkLabel(nil, size: 11, weight: .semibold)
-    private let host = mkMonoLabel(nil, size: 14)
+    private let host: UILabel = {
+        let l = mkMonoLabel(nil, size: 15)
+        l.numberOfLines = 1
+        l.adjustsFontSizeToFitWidth = true
+        l.minimumScaleFactor = 0.7
+        l.lineBreakMode = .byClipping
+        return l
+    }()
     private let sub = mkLabel(nil, size: 11, color: .secondaryLabel)
     private let latency = mkMonoLabel(nil, size: 12)
     private let check = UIImageView(image: UIImage(systemName: "checkmark.circle.fill"))
@@ -523,9 +530,12 @@ final class NodeCell: UITableViewCell {
         check.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([check.widthAnchor.constraint(equalToConstant: 18)])
 
+        sub.adjustsFontSizeToFitWidth = true
+        sub.minimumScaleFactor = 0.85
         let texts = UIStackView(arrangedSubviews: [host, sub])
         texts.axis = .vertical
-        texts.spacing = 3
+        texts.spacing = 2
+        texts.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         let row = UIStackView(arrangedSubviews: [badge, texts, UIView(), latency, check])
         row.axis = .horizontal
@@ -625,7 +635,7 @@ final class NodesViewController: UIViewController, UITableViewDataSource, UITabl
         table.layer.cornerRadius = 14
         table.layer.masksToBounds = true
         table.separatorInset = UIEdgeInsets(top: 0, left: 14, bottom: 0, right: 0)
-        table.rowHeight = 66
+        table.rowHeight = 68
         table.keyboardDismissMode = .onDrag
         table.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(table)
