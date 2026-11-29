@@ -196,17 +196,37 @@ final class RootViewController: UITabBarController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = kBg
+
+        let ap = UITabBarAppearance()
+        ap.configureWithOpaqueBackground()
+        ap.backgroundColor = .white
+        ap.shadowColor = UIColor(white: 0.88, alpha: 1)
+        let item = ap.stackedLayoutAppearance
+        item.normal.iconColor = UIColor(white: 0.58, alpha: 1)
+        item.normal.titleTextAttributes = [.foregroundColor: UIColor(white: 0.45, alpha: 1),
+                                          .font: UIFont.systemFont(ofSize: 10)]
+        item.selected.iconColor = kGreen
+        item.selected.titleTextAttributes = [.foregroundColor: kGreen,
+                                            .font: UIFont.systemFont(ofSize: 10, weight: .medium)]
+        tabBar.standardAppearance = ap
+        if #available(iOS 15.0, *) { tabBar.scrollEdgeAppearance = ap }
         tabBar.tintColor = kGreen
-        tabBar.unselectedItemTintColor = UIColor(white: 0.55, alpha: 1)
+        tabBar.unselectedItemTintColor = UIColor(white: 0.58, alpha: 1)
+
+        func symbol(_ name: String, _ fallback: String) -> UIImage? {
+            let config = UIImage.SymbolConfiguration(pointSize: 22, weight: .semibold)
+            return UIImage(systemName: name, withConfiguration: config)
+                ?? UIImage(systemName: fallback, withConfiguration: config)
+        }
 
         let connect = ConnectViewController(model: model)
-        connect.tabBarItem = UITabBarItem(title: "连接", image: UIImage(systemName: "bolt.horizontal.circle"), tag: 0)
+        connect.tabBarItem = UITabBarItem(title: "连接", image: symbol("power", "bolt.fill"), tag: 0)
         let nodes = NodesViewController(model: model)
-        nodes.tabBarItem = UITabBarItem(title: "节点", image: UIImage(systemName: "list.bullet.circle"), tag: 1)
+        nodes.tabBarItem = UITabBarItem(title: "节点", image: symbol("globe.americas.fill", "globe"), tag: 1)
         let rules = RulesViewController(model: model)
-        rules.tabBarItem = UITabBarItem(title: "分流", image: UIImage(systemName: "arrow.triangle.branch"), tag: 2)
+        rules.tabBarItem = UITabBarItem(title: "分流", image: symbol("arrow.triangle.branch", "arrow.branch"), tag: 2)
         let settings = SettingsViewController(model: model)
-        settings.tabBarItem = UITabBarItem(title: "接口", image: UIImage(systemName: "square.and.arrow.down"), tag: 3)
+        settings.tabBarItem = UITabBarItem(title: "接口", image: symbol("chevron.left.forwardslash.chevron.right", "link"), tag: 3)
 
         viewControllers = [connect, nodes, rules, settings]
         selectedIndex = 0
