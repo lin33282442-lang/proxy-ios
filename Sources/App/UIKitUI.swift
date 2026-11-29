@@ -277,6 +277,7 @@ final class ConnectViewController: UIViewController {
     private let pillLatency = Pill("延迟 —")
     private let pillType = Pill("—")
     private let bannerLabel = mkLabel(nil, size: 11, color: .secondaryLabel)
+    private let errorLabel = mkLabel(nil, size: 12, color: .systemRed)
     private let syncValue = mkLabel(nil, size: 11, color: .secondaryLabel)
     private let autoRow = SwitchRow(symbol: "headphones", title: "自动切换出口", subtitle: "延迟超 800 ms 时换一条")
     private let wifiRow = SwitchRow(symbol: "wifi", title: "仅 Wi-Fi 下自动连接", subtitle: "蜂窝数据下保持断开")
@@ -331,6 +332,19 @@ final class ConnectViewController: UIViewController {
 
         stack.addArrangedSubview(mkPageHeader("连接"))
         stack.addArrangedSubview(buildStatusCard())
+
+        errorLabel.numberOfLines = 0
+        errorLabel.isHidden = true
+        stack.addArrangedSubview(errorLabel)
+
+        let diagButton = UIButton(type: .system)
+        diagButton.setTitle("诊断", for: .normal)
+        diagButton.setTitleColor(kBlue, for: .normal)
+        diagButton.titleLabel?.font = UIFont.systemFont(ofSize: 12)
+        diagButton.contentHorizontalAlignment = .left
+        diagButton.addTarget(self, action: #selector(onDiag), for: .touchUpInside)
+        stack.addArrangedSubview(diagButton)
+
         stack.addArrangedSubview(bannerLabel)
         stack.addArrangedSubview(mkSectionTitle("连接设置"))
         stack.addArrangedSubview(buildSettingsCard())
@@ -423,6 +437,13 @@ final class ConnectViewController: UIViewController {
 
     @objc private func onDisconnect() { model.disconnect() }
 
+    @objc private func onDiag() {
+        Task {
+            let text = await model.diagnose()
+            model.banner = text
+        }
+    }
+
     @objc private func onDetect() {
         Task { await model.detectExit(for: model.selected) }
     }
@@ -466,6 +487,8 @@ final class ConnectViewController: UIViewController {
         disconnectButton.isHidden = (model.state != .connected)
         connectButton.setTitle(model.state == .connected ? "切换出口 IP" : "连接", for: .normal)
         bannerLabel.text = model.banner
+        errorLabel.text = model.connectError
+        errorLabel.isHidden = model.connectError.isEmpty
         if let sync = model.lastSync {
             let f = DateFormatter()
             f.dateFormat = "HH:mm"

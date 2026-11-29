@@ -10,6 +10,7 @@ final class AppModel: ObservableObject {
     @Published var check: ExitCheck?
     @Published var state: TunnelState = .disconnected
     @Published var banner: String = ""
+    @Published var connectError: String = ""
     @Published var loading = false
     @Published var lastSync: Date?
 
@@ -213,6 +214,7 @@ final class AppModel: ObservableObject {
 
             try await save(mgr)
             try await reload(mgr)
+            connectError = ""
             try mgr.connection.startVPNTunnel()
             manager = mgr
             selected = node
@@ -227,8 +229,32 @@ final class AppModel: ObservableObject {
         } catch {
             state = .disconnected
             let ns = error as NSError
-            banner = "连接失败：\(error.localizedDescription) [\(ns.domain) \(ns.code)]"
+            connectError = "连接失败：\(ns.localizedDescription) [\(ns.domain) \(ns.code)]"
+            banner = connectError
         }
+    }
+
+    /// 诊断：把 NE 配置、隧道状态、内置扩展、上次错误一次性打出来
+    func diagnose() async -> String {
+        var lines: [String] = []
+        let managers: [NETunnelProviderManager] = (try? await withCheckedThrowingContinuation { (c: CheckedContinuation<[NETunnelProviderManager], Error>) in
+            NETunnelProviderManager.loadAllFromPreferences { list, err in
+                if let err { c.resume(throwing: err) } else { c.resume(returning: list ?? []) }
+            }
+        }) ?? []
+        lines.append("NE 配置：\(managers.count) 个")
+        for m in managers {
+            let kind = (m.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier ?? "-"
+            lines.append("· 状态 \(m.connection.status.rawValue) · 扩展 \(kind) · 启用 \(m.isEnabled)")
+        }
+        if let url = Bundle.main.builtInPlugInsURL,
+           let list = try? FileManager.default.contentsOfDirectory(atPath: url.path) {
+            lines.append("内置扩展：\(list.joined(separator: ","))")
+        } else {
+            lines.append("内置扩展：缺失")
+        }
+        if !connectError.isEmpty { lines.append("上次错误：\(connectError)") }
+        return lines.joined(separator: "\n")
     }
 
     func disconnect() {
@@ -243,7 +269,13 @@ final class AppModel: ObservableObject {
                 if let error { cont.resume(throwing: error) } else { cont.resume(returning: list ?? []) }
             }
         }
-        return managers.first ?? NETunnelProviderManager()
+        // 优先复用指向本扩展的配置；旧的无效配置不再复用，直接新建
+        if let matched = managers.first(where: {
+            ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == Self.extensionBundleID
+        }) {
+            return matched
+        }
+        return NETunnelProviderManager()
     }
 
     private func save(_ mgr: NETunnelProviderManager) async throws {
