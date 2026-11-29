@@ -160,7 +160,8 @@ final class AppModel: ObservableObject {
             }
         } catch {
             state = .disconnected
-            banner = "连接失败：" + error.localizedDescription
+            let ns = error as NSError
+            banner = "连接失败：\(error.localizedDescription) [\(ns.domain) \(ns.code)]"
         }
     }
 
