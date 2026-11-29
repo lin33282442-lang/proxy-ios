@@ -1,9 +1,10 @@
 import NetworkExtension
+import Tun2SocksKit
 import os.log
 
-/// 系统级代理隧道。
-/// 说明：iOS 不允许第三方 App 指定「哪些 App 走代理」，所以这里只做全局代理；
-/// 若节点是 HTTP(S) 代理，直接用系统 HTTP/HTTPS 代理通道，稳定且无需额外内核。
+/// SOCKS5 隧道（TUN + hev-socks5-tunnel 内核）。
+/// CliProxy 的白名单节点是 SOCKS5，系统级 HTTP 代理对它无效，
+/// 所以这里把 utun 的所有流量交给 hev 内核，由内核用 SOCKS5 转发出去。
 final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     private let log = Logger(subsystem: "com.doubao.ProxyApp.tunnel", category: "tunnel")
@@ -11,7 +12,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
         guard let proto = protocolConfiguration as? NETunnelProviderProtocol,
               let conf = proto.providerConfiguration,
-              let host = conf["host"] as? String,
+              let host = conf["host"] as? String, !host.isEmpty,
               let port = conf["port"] as? Int, port > 0
         else {
             completionHandler(NEVPNError(.configurationInvalid))
@@ -24,7 +25,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: host)
         settings.mtu = 1400
 
-        let ipv4 = NEIPv4Settings(addresses: ["10.7.0.2"], subnetMasks: ["255.255.255.255"])
+        let ipv4 = NEIPv4Settings(addresses: ["10.7.0.2"], subnetMasks: ["255.255.255.0"])
         ipv4.includedRoutes = [NEIPv4Route.default()]
         settings.ipv4Settings = ipv4
 
@@ -32,40 +33,56 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         dns.matchDomains = [""]
         settings.dnsSettings = dns
 
-        let proxy = NEProxySettings()
-        let server = NEProxyServer(address: host, port: port)
-        if !user.isEmpty {
-            server.authenticationRequired = true
-            server.username = user
-            server.password = pass
-        }
-        proxy.httpEnabled = true
-        proxy.httpServer = server
-        proxy.httpsEnabled = true
-        proxy.httpsServer = NEProxyServer(address: host, port: port)
-        proxy.httpsServer?.authenticationRequired = server.authenticationRequired
-        proxy.httpsServer?.username = user
-        proxy.httpsServer?.password = pass
-        proxy.matchDomains = [""]
-        settings.proxySettings = proxy
+        log.info("SOCKS5 tunnel -> \(host, privacy: .public):\(port)")
 
-        log.info("start tunnel via \(host, privacy: .public):\(port)")
-
-        setTunnelNetworkSettings(settings) { error in
+        setTunnelNetworkSettings(settings) { [weak self] error in
+            guard let self else { return }
             if let error {
                 self.log.error("setTunnelNetworkSettings failed: \(error.localizedDescription, privacy: .public)")
+                completionHandler(error)
+                return
             }
-            completionHandler(error)
+
+            var lines: [String] = [
+                "tunnel:",
+                "  mtu: 1400",
+                "socks5:",
+                "  port: \(port)",
+                "  address: '\(host)'",
+                "  udp: 'udp'"
+            ]
+            if !user.isEmpty {
+                lines.append("  username: '\(user)'")
+                lines.append("  password: '\(pass)'")
+            }
+            lines.append(contentsOf: [
+                "misc:",
+                "  task-stack-size: 24576",
+                "  tcp-buffer-size: 4096",
+                "  max-session-count: 768",
+                "  connect-timeout: 10000",
+                "  log-file: stderr",
+                "  log-level: warn"
+            ])
+            let config = lines.joined(separator: "\n")
+
+            completionHandler(nil)
+
+            Socks5Tunnel.run(withConfig: .string(content: config)) { code in
+                self.log.error("socks5 tunnel exited with code \(code)")
+            }
         }
     }
 
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
         log.info("stop tunnel, reason \(reason.rawValue)")
+        Socks5Tunnel.quit()
         completionHandler()
     }
 
     override func handleAppMessage(_ messageData: Data, completionHandler: ((Data?) -> Void)?) {
-        // App 侧查询隧道状态
-        completionHandler?(Data("ok".utf8))
+        let stats = Socks5Tunnel.stats
+        let text = "up:\(stats.up.bytes)/\(stats.up.packets) down:\(stats.down.bytes)/\(stats.down.packets)"
+        completionHandler?(Data(text.utf8))
     }
 }
