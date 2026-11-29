@@ -182,15 +182,10 @@ final class TabButton: UIControl {
     required init?(coder: NSCoder) { fatalError() }
 }
 
-// MARK: - 根控制器（自绘底部标签栏）
+// MARK: - 根控制器（系统 UITabBarController）
 
-final class RootViewController: UIViewController {
+final class RootViewController: UITabBarController {
     private let model: AppModel
-    private let containerView = UIView()
-    private let barView = UIView()
-    private var tabButtons: [TabButton] = []
-    private var pages: [UIViewController] = []
-    private var current = -1
 
     init(model: AppModel) {
         self.model = model
@@ -201,89 +196,20 @@ final class RootViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = kBg
+        tabBar.tintColor = kGreen
+        tabBar.unselectedItemTintColor = UIColor(white: 0.55, alpha: 1)
 
-        containerView.translatesAutoresizingMaskIntoConstraints = false
-        barView.translatesAutoresizingMaskIntoConstraints = false
-        barView.backgroundColor = .white
-        view.addSubview(containerView)
-        view.addSubview(barView)
+        let connect = ConnectViewController(model: model)
+        connect.tabBarItem = UITabBarItem(title: "连接", image: UIImage(systemName: "bolt.horizontal.circle"), tag: 0)
+        let nodes = NodesViewController(model: model)
+        nodes.tabBarItem = UITabBarItem(title: "节点", image: UIImage(systemName: "list.bullet.circle"), tag: 1)
+        let rules = RulesViewController(model: model)
+        rules.tabBarItem = UITabBarItem(title: "分流", image: UIImage(systemName: "arrow.triangle.branch"), tag: 2)
+        let settings = SettingsViewController(model: model)
+        settings.tabBarItem = UITabBarItem(title: "接口", image: UIImage(systemName: "square.and.arrow.down"), tag: 3)
 
-        NSLayoutConstraint.activate([
-            containerView.topAnchor.constraint(equalTo: view.topAnchor),
-            containerView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            containerView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            containerView.bottomAnchor.constraint(equalTo: barView.topAnchor),
-            barView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            barView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            barView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
-        ])
-
-        let hair = mkHairline()
-        hair.translatesAutoresizingMaskIntoConstraints = false
-        barView.addSubview(hair)
-        NSLayoutConstraint.activate([
-            hair.topAnchor.constraint(equalTo: barView.topAnchor),
-            hair.leadingAnchor.constraint(equalTo: barView.leadingAnchor),
-            hair.trailingAnchor.constraint(equalTo: barView.trailingAnchor)
-        ])
-
-        let stack = UIStackView()
-        stack.axis = .horizontal
-        stack.distribution = .fillEqually
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        barView.addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: barView.topAnchor, constant: 6),
-            stack.leadingAnchor.constraint(equalTo: barView.leadingAnchor, constant: 8),
-            stack.trailingAnchor.constraint(equalTo: barView.trailingAnchor, constant: -8),
-            stack.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -2)
-        ])
-
-        let items = [("连接", "bolt.horizontal.circle"),
-                     ("节点", "list.bullet.circle"),
-                     ("分流", "arrow.triangle.branch"),
-                     ("接口", "square.and.arrow.down")]
-        for (i, item) in items.enumerated() {
-            let b = TabButton(title: item.0, symbol: item.1)
-            b.tag = i
-            b.addTarget(self, action: #selector(tapTab(_:)), for: .touchUpInside)
-            stack.addArrangedSubview(b)
-            tabButtons.append(b)
-        }
-
-        pages = [ConnectViewController(model: model),
-                 NodesViewController(model: model),
-                 RulesViewController(model: model),
-                 SettingsViewController(model: model)]
-        select(0)
-    }
-
-    @objc private func tapTab(_ sender: UIControl) {
-        select(sender.tag)
-    }
-
-    private func select(_ index: Int) {
-        guard index >= 0, index < pages.count, index != current else { return }
-        current = index
-        for child in pages where child.parent != nil {
-            child.willMove(toParent: nil)
-            child.view.removeFromSuperview()
-            child.removeFromParent()
-        }
-        let vc = pages[index]
-        addChild(vc)
-        vc.view.translatesAutoresizingMaskIntoConstraints = false
-        containerView.addSubview(vc.view)
-        NSLayoutConstraint.activate([
-            vc.view.topAnchor.constraint(equalTo: containerView.topAnchor),
-            vc.view.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
-            vc.view.trailingAnchor.constraint(equalTo: containerView.trailingAnchor),
-            vc.view.bottomAnchor.constraint(equalTo: containerView.bottomAnchor)
-        ])
-        vc.didMove(toParent: self)
-        for (i, b) in tabButtons.enumerated() {
-            b.isSelectedTab = (i == index)
-        }
+        viewControllers = [connect, nodes, rules, settings]
+        selectedIndex = 0
     }
 }
 
@@ -912,7 +838,9 @@ final class SettingsViewController: UIViewController {
     private let mapStack = UIStackView()
     private let detectorControl = UISegmentedControl(items: ["ping0.cc 免费", "ipapi.is", "AbuseIPDB"])
     private let keyField = UITextField()
-    private let pullButtonTitle = UILabel()
+    private let pullStatus = mkLabel(nil, size: 11, color: .secondaryLabel)
+    private var bag = Set<AnyCancellable>()
+    private lazy var pullButton = mkButton("测试连接并导入一次", primary: true, target: self, action: #selector(onPull))
 
     init(model: AppModel) {
         self.model = model
@@ -968,9 +896,7 @@ final class SettingsViewController: UIViewController {
         mapStack.addArrangedSubview(fieldUser)
         mapStack.addArrangedSubview(fieldPass)
 
-        let pullButton = mkButton("测试连接并导入一次", primary: true, target: self, action: #selector(onPull))
-
-        let sourceCard = mkCard([urlField, methodControl, formatControl, tokenField, mapStack, pullButton], pad: 14)
+        let sourceCard = mkCard([urlField, methodControl, formatControl, tokenField, mapStack, pullButton, pullStatus], pad: 14)
         let detectCard = mkCard([detectorControl, keyField], pad: 14)
         let note = mkCard([mkLabel("免费方案：ipapi.is 与 AbuseIPDB 每日 1000 次，能看到机房/代理标记与风险值；未填 Key 自动回退 ip-api（免注册，仅 http）。ping0.cc 免费接口只给位置与 ASN。", size: 11, color: .secondaryLabel)], pad: 14)
 
@@ -1013,9 +939,23 @@ final class SettingsViewController: UIViewController {
         let tap = UITapGestureRecognizer(target: self, action: #selector(endEditingNow))
         tap.cancelsTouchesInView = false
         view.addGestureRecognizer(tap)
+
+        model.objectWillChange
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.renderPull() }
+            .store(in: &bag)
     }
 
     @objc private func endEditingNow() { view.endEditing(true) }
+
+    private func renderPull() {
+        let title = model.loading ? "拉取中…" : "测试连接并导入一次"
+        if pullButton.title(for: .normal) != title { pullButton.setTitle(title, for: .normal) }
+        pullButton.isEnabled = !model.loading
+        pullButton.alpha = model.loading ? 0.6 : 1
+        pullStatus.text = model.banner
+        pullStatus.textColor = model.banner.hasPrefix("拉取失败") ? UIColor.systemRed : UIColor.secondaryLabel
+    }
 
     private func applyDetector() {
         switch model.settings.api.detector {
@@ -1065,6 +1005,13 @@ final class SettingsViewController: UIViewController {
 
     @objc private func onPull() {
         model.settings.api.url = urlField.text ?? ""
-        Task { await model.refresh() }
+        view.endEditing(true)
+        pullStatus.text = "正在拉取…"
+        Task {
+            await model.refresh()
+            if model.nodes.count > 0 {
+                tabBarController?.selectedIndex = 1
+            }
+        }
     }
 }
